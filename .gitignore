@@ -1,0 +1,18 @@
+# Variables de entorno
+.env
+.env.local
+.env.*.local
+
+# Dependencias y builds
+node_modules/
+__pycache__/
+*.pyc
+.venv/
+venv/
+dist/
+build/
+
+# Logs y temporales
+*.log
+.DS_Store
+Thumbs.db
