@@ -55,14 +55,15 @@ class HSOTradingMailer:
     def __init__(self, transport: Optional[Callable[[MIMEMultipart], None]] = None) -> None:
         self._transport = transport
 
-    def _deliver_with_backoff(self, msg: MIMEMultipart) -> dict:
+    def _deliver_with_backoff(self, msg: MIMEMultipart, dev_url: str | None = None) -> dict:
         if self._transport is None and not settings.SMTP_PASSWORD:
             if settings.DEBUG:
                 logger.info(
-                    "Local dev email captured (SMTP_PASSWORD empty) | From=%s | To=%s | Subject=%s",
+                    "Local dev email captured (SMTP_PASSWORD empty) | From=%s | To=%s | Subject=%s | URL=%s",
                     msg["From"],
                     msg["To"],
                     msg["Subject"],
+                    dev_url or "-",
                 )
                 return {"sent": False, "dev_captured": True, "from": msg["From"]}
             logger.error("SMTP_PASSWORD is not configured in non-debug mode.")
@@ -166,7 +167,7 @@ class HSOTradingMailer:
             f"-- HSO Trading (info@hsotrading.com)"
         )
         msg = self._build_message(to_email, subject, text_body, html_body)
-        return self._deliver_with_backoff(msg)
+        return self._deliver_with_backoff(msg, dev_url=activation_url)
 
     def send_password_reset_email(
         self,
@@ -220,7 +221,7 @@ class HSOTradingMailer:
             f"-- HSO Trading (info@hsotrading.com)"
         )
         msg = self._build_message(to_email, subject, text_body, html_body)
-        return self._deliver_with_backoff(msg)
+        return self._deliver_with_backoff(msg, dev_url=reset_url)
 
 
 _default_mailer = HSOTradingMailer()
