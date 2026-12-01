@@ -1,0 +1,26 @@
+# Variables de entorno
+.env
+.env.local
+.env.*.local
+backend/.env
+frontend/.env
+
+# Dependencias y builds
+node_modules/
+__pycache__/
+*.pyc
+.venv/
+venv/
+dist/
+build/
+.pytest_cache/
+
+# Bases de datos locales
+*.db
+*.sqlite
+*.sqlite3
+
+# Logs y temporales
+*.log
+.DS_Store
+Thumbs.db
