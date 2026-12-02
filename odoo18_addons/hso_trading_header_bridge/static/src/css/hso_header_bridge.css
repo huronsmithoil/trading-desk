@@ -1,0 +1,174 @@
+/* HSO Trading Header Bridge & Global Floating Buttons (1:1 parity with Web-app-main-2-main) */
+
+.hso-header-phone-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  color: #293F61;
+  font-size: clamp(12px, 0.95vw, 14px);
+  font-weight: 500;
+  white-space: nowrap;
+  text-decoration: none;
+  padding: 0.4rem 0.5rem;
+  border-radius: 9999px;
+  transition: background-color 0.2s ease, color 0.2s ease;
+}
+
+.hso-header-phone-link:hover {
+  color: #14213D;
+  background-color: #f1f5f9;
+  text-decoration: underline;
+}
+
+@media (max-width: 1149.98px) {
+  .hso-header-phone-text {
+    display: none;
+  }
+  .hso-header-phone-link {
+    padding: 0.5rem;
+  }
+}
+
+.hso-smart-auth-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.5rem 0.75rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  font-size: clamp(11px, 1vw, 14px);
+  white-space: nowrap;
+  text-decoration: none;
+  transition: color 0.25s ease, transform 0.2s ease;
+}
+
+.hso-smart-auth-btn.is-logged-out {
+  color: #14213D;
+}
+
+.hso-smart-auth-btn.is-logged-out:hover {
+  color: #C8102E;
+}
+
+.hso-smart-auth-btn.is-logged-in {
+  color: #DC2626;
+}
+
+.hso-smart-auth-btn.is-logged-in:hover {
+  color: #991B1B;
+}
+
+/* Floating Action Buttons (WhatsApp + Phone) */
+.hso-global-float-stack {
+  position: fixed;
+  right: 24px;
+  bottom: 24px;
+  z-index: 9999;
+  pointer-events: none;
+}
+
+.hso-floating-circle {
+  position: fixed;
+  right: 24px;
+  width: 60px;
+  height: 60px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: #ffffff;
+  text-decoration: none;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  box-shadow: 0 10px 25px rgba(0, 0, 0, 0.22);
+  transition: transform 0.25s ease, box-shadow 0.25s ease, background-color 0.25s ease;
+  overflow: visible;
+  pointer-events: auto;
+  z-index: 9999;
+}
+
+.hso-floating-circle:hover {
+  transform: translateY(-4px) scale(1.05);
+  color: #ffffff;
+}
+
+.hso-type-phone {
+  bottom: 24px;
+  background-color: #dc3545;
+}
+
+.hso-type-phone:hover {
+  background-color: #bb2d3b;
+}
+
+.hso-type-whatsapp {
+  bottom: 100px;
+  background-color: #25D366;
+}
+
+.hso-type-whatsapp:hover {
+  background-color: #1EBE5D;
+}
+
+.hso-type-whatsapp::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  background: rgba(37, 211, 102, 0.45);
+  animation: hsoWhatsappPulse 2s infinite;
+  z-index: -1;
+}
+
+.hso-floating-circle svg {
+  width: 26px;
+  height: 26px;
+}
+
+.hso-type-phone svg {
+  width: 22px;
+  height: 22px;
+}
+
+@keyframes hsoWhatsappPulse {
+  0% {
+    transform: scale(1);
+    opacity: 0.8;
+  }
+  70% {
+    transform: scale(1.7);
+    opacity: 0;
+  }
+  100% {
+    transform: scale(1.7);
+    opacity: 0;
+  }
+}
+
+@media (max-width: 576px) {
+  .hso-floating-circle {
+    width: 52px;
+    height: 52px;
+    right: 18px;
+  }
+  .hso-type-whatsapp {
+    bottom: 88px;
+  }
+  .hso-floating-circle svg {
+    width: 22px;
+    height: 22px;
+  }
+  .hso-type-phone svg {
+    width: 18px;
+    height: 18px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hso-type-whatsapp::before {
+    animation: none;
+  }
+  .hso-floating-circle {
+    transition: none;
+  }
+}

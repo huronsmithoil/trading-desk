@@ -2,6 +2,8 @@
 .env
 .env.local
 .env.*.local
+backend/.env
+frontend/.env
 
 # Dependencias y builds
 node_modules/
@@ -11,6 +13,13 @@ __pycache__/
 venv/
 dist/
 build/
+.pytest_cache/
+
+# Bases de datos locales y paquetes de contexto
+*.db
+*.sqlite
+*.sqlite3
+*.zip
 
 # Logs y temporales
 *.log
