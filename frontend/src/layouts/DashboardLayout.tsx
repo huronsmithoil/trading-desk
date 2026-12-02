@@ -15,6 +15,7 @@ import {
   Globe,
   HelpCircle,
   Home,
+  LayoutGrid,
   LogOut,
   Menu,
   MessageSquare,
@@ -28,6 +29,7 @@ import { useLanguage } from "../context/LanguageContext";
 
 export type DashboardSectionKey =
   | "Home"
+  | "Dashboards"
   | "News"
   | "Market Price"
   | "Oil & Gas Physical"
@@ -57,6 +59,7 @@ const SIDEBAR_GROUPS: SidebarGroup[] = [
     label: "MAIN",
     items: [
       { key: "Home", label: "Home", Icon: Home },
+      { key: "Dashboards", label: "Dashboards", Icon: LayoutGrid },
       { key: "News", label: "News", Icon: FileText },
       { key: "Market Price", label: "Market Price", Icon: DollarSign },
     ],

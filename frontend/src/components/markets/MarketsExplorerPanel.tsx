@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
-import { ArrowUpRight, ChevronDown, ChevronUp, Droplets, Layers, RefreshCw, Search, ShieldCheck } from "lucide-react";
+import { ArrowUpRight, ChevronDown, ChevronUp, Droplets, Layers, RefreshCw, Search, ShieldCheck, Star } from "lucide-react";
 import InteractivePriceChart from "./InteractivePriceChart";
 import {
   ChartTimeframe,
@@ -14,6 +14,7 @@ import {
   formatMarketPrice,
 } from "../../services/marketApi";
 import { useTheme } from "../../context/ThemeContext";
+import { useMarketFavorites } from "../../hooks/useMarketFavorites";
 
 interface MarketsExplorerPanelProps {
   initialScope: MarketScope;
@@ -29,6 +30,7 @@ const MarketsExplorerPanel: React.FC<MarketsExplorerPanelProps> = ({
   onSelectForChart,
 }) => {
   const { darkMode } = useTheme();
+  const { isFavorite, toggleFavorite } = useMarketFavorites();
   const [scope, setScope] = useState<MarketScope>(initialScope);
   const [category, setCategory] = useState("All");
   const [search, setSearch] = useState("");
@@ -423,7 +425,25 @@ const MarketsExplorerPanel: React.FC<MarketsExplorerPanelProps> = ({
                       }`}
                     >
                       <td className="py-3 px-4 font-mono font-bold whitespace-nowrap">
-                        <span className={darkMode ? "text-white" : "text-[#0D1D3A]"}>{item.symbol}</span>
+                        <div className="flex items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={(e) => toggleFavorite(item.symbol, e)}
+                            title={isFavorite(item.symbol) ? "Quitar de favoritos" : "Agregar a Watchlist"}
+                            className="shrink-0 hover:scale-110 transition-transform cursor-pointer"
+                          >
+                            <Star
+                              className={`w-3.5 h-3.5 ${
+                                isFavorite(item.symbol)
+                                  ? "fill-amber-400 text-amber-500"
+                                  : darkMode
+                                  ? "text-gray-600 hover:text-amber-400"
+                                  : "text-slate-300 hover:text-amber-400"
+                              }`}
+                            />
+                          </button>
+                          <span className={darkMode ? "text-white" : "text-[#0D1D3A]"}>{item.symbol}</span>
+                        </div>
                       </td>
                       <td className="py-3 px-4">
                         <div className={`font-semibold ${darkMode ? "text-gray-100" : "text-[#0D1D3A]"}`}>

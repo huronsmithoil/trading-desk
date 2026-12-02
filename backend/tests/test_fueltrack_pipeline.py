@@ -429,3 +429,125 @@ def test_sovereign_156_pure_fueltrack_standard_no_eia_fred() -> None:
     finally:
         reset_fueltrack_client(None)
         reset_rate_limits()
+
+
+def test_unit_conversion_prevents_gal_vs_bbl_variation_outliers() -> None:
+    reset_rate_limits()
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        path = request.url.path
+        if path.endswith("/logistics/physical-orders/sovereign-156"):
+            return httpx.Response(
+                200,
+                json={
+                    "data": [
+                        {
+                            "ft_code": "FT-BIO-DEF-US",
+                            "clean_name": "Commercial Bulk Diesel Exhaust Fluid (DEF ISO 22241)",
+                            "fueltrack_price": 73.26,
+                            "fueltrack_price_native": 1.7505,
+                            "native_unit": "USD/gal",
+                            "unit": "USD/bbl",
+                        }
+                    ]
+                },
+            )
+        if path.endswith("/public/prices"):
+            return httpx.Response(
+                200,
+                json={
+                    "data": [
+                        {"ticker": "DCOILWTICO", "price": 87.77, "change_pct": 1.57, "unit": "USD/bbl"},
+                    ]
+                },
+            )
+        if path.endswith("/public/prices/history"):
+            return httpx.Response(
+                200,
+                json={
+                    "items": [
+                        {"publication_date": "2026-12-01", "price_value": 86.41},
+                        {"publication_date": "2026-12-02", "price_value": 87.77},
+                    ]
+                },
+            )
+        return httpx.Response(404, json={})
+
+    client = _make_mock_client(handler)
+    reset_fueltrack_client(client)
+    try:
+        app = create_app()
+        with TestClient(app) as tc:
+            snap = tc.get("/api/markets/overview?scope=all").json()
+            item = next(x for x in snap["items"] if x["symbol"] == "FT-BIO-DEF-US")
+            assert item["unit"] == "USD/gal"
+            assert item["change_pct"] is not None
+            assert 1.0 < item["change_pct"] < 3.0
+
+            ohlcv = tc.get("/api/markets/ohlcv?symbol=FT-BIO-DEF-US&timeframe=1M").json()
+            assert ohlcv["latest_price"] == 1.7505
+            assert ohlcv["points"][0]["close"] > 1.5
+            assert ohlcv["points"][0]["close"] < 2.0
+    finally:
+        reset_fueltrack_client(None)
+        reset_rate_limits()
+
+
+def test_ohlcv_aligns_exactly_with_snapshot_when_history_lags() -> None:
+    reset_rate_limits()
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        path = request.url.path
+        if path.endswith("/logistics/physical-orders/sovereign-156"):
+            return httpx.Response(
+                200,
+                json={
+                    "data": [
+                        {
+                            "ft_code": "FT-CRU-BRENT-NS",
+                            "clean_name": "Dated North Sea Light Sweet - Sullom Voe",
+                            "fueltrack_price_native": 93.35,
+                            "native_unit": "USD/bbl",
+                        }
+                    ]
+                },
+            )
+        if path.endswith("/public/prices"):
+            return httpx.Response(
+                200,
+                json={
+                    "data": [
+                        {"ticker": "DCOILBRENTEU", "price": 93.35, "change_pct": -1.52, "unit": "USD/bbl"},
+                    ]
+                },
+            )
+        if path.endswith("/public/prices/history"):
+            return httpx.Response(
+                200,
+                json={
+                    "items": [
+                        {"publication_date": "2026-11-30", "price_value": 104.20},
+                        {"publication_date": "2026-12-01", "price_value": 96.50},
+                        {"publication_date": "2026-12-02", "price_value": 95.71},
+                    ]
+                },
+            )
+        return httpx.Response(404, json={})
+
+    client = _make_mock_client(handler)
+    reset_fueltrack_client(client)
+    try:
+        app = create_app()
+        with TestClient(app) as tc:
+            snap = tc.get("/api/markets/overview?scope=physical").json()
+            brent = next(x for x in snap["items"] if x["symbol"] == "FT-CRU-BRENT-NS")
+            assert brent["price"] == 93.35
+            assert brent["change_pct"] == -1.52
+            assert brent["direction"] == "down"
+
+            ohlcv = tc.get("/api/markets/ohlcv?symbol=FT-CRU-BRENT-NS&timeframe=1M").json()
+            assert ohlcv["latest_price"] == 93.35
+            assert ohlcv["points"][-1]["close"] == 93.35
+    finally:
+        reset_fueltrack_client(None)
+        reset_rate_limits()

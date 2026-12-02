@@ -1,12 +1,15 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
-import { ChevronRight, RefreshCw, Search, ShieldAlert, ShieldCheck, X } from "lucide-react";
+import { ChevronRight, RefreshCw, Search, ShieldAlert, ShieldCheck, Star, X } from "lucide-react";
 import DashboardLayout, { DashboardSectionKey } from "../layouts/DashboardLayout";
 import { useAuth } from "../context/AuthContext";
 import { useTheme } from "../context/ThemeContext";
+import { useMarketFavorites } from "../hooks/useMarketFavorites";
 import InteractivePriceChart from "../components/markets/InteractivePriceChart";
 import NewsPanel from "../components/markets/NewsPanel";
 import MarketsExplorerPanel from "../components/markets/MarketsExplorerPanel";
+import DashboardsPanel from "../components/dashboards/DashboardsPanel";
+import PortfolioPanel from "../components/portfolio/PortfolioPanel";
 import {
   ChartTimeframe,
   MarketItem,
@@ -22,6 +25,7 @@ import {
 const DashboardHomePage: React.FC = () => {
   const { user, refreshProfile } = useAuth();
   const { darkMode } = useTheme();
+  const { isFavorite, toggleFavorite } = useMarketFavorites();
 
   const [activeSection, setActiveSection] = useState<DashboardSectionKey>("Home");
   const [timeframe, setTimeframe] = useState<ChartTimeframe>("1M");
@@ -32,16 +36,26 @@ const DashboardHomePage: React.FC = () => {
 
   const [overview, setOverview] = useState<MarketOverviewResponse | null>(null);
   const [overviewLoading, setOverviewLoading] = useState(true);
+  const [allCatalog, setAllCatalog] = useState<MarketItem[]>([]);
+  const [allCatalogLoading, setAllCatalogLoading] = useState(true);
+
   const [selectedMarket, setSelectedMarket] = useState<MarketItem | null>(null);
   const [ohlcv, setOhlcv] = useState<OhlcvResponse | null>(null);
   const [ohlcvLoading, setOhlcvLoading] = useState(true);
   const [refreshTick, setRefreshTick] = useState(0);
+  const [silentTick, setSilentTick] = useState(0);
+
+  const filterStateRef = useRef({ scope, selectedCategory, streamSearch });
+  filterStateRef.current = { scope, selectedCategory, streamSearch };
+  const selectedPriceRef = useRef<number | null>(null);
+  selectedPriceRef.current = selectedMarket?.price ?? null;
+  const lastDriftSyncRef = useRef<number>(0);
 
   useEffect(() => {
     refreshProfile().catch(() => undefined);
   }, [refreshProfile]);
 
-  // Fetch overview filtered in backend RAM cache (safe under high concurrency)
+  // Fetch filtered overview for Home Markets panel
   useEffect(() => {
     let active = true;
     const timer = window.setTimeout(async () => {
@@ -82,6 +96,71 @@ const DashboardHomePage: React.FC = () => {
     };
   }, [scope, selectedCategory, streamSearch, refreshTick]);
 
+  // Shared cached full catalog for Summary & Portfolio widgets (hits backend RAM cache)
+  useEffect(() => {
+    let active = true;
+    setAllCatalogLoading(true);
+    fetchMarketsOverview({ scope: "all", limit: 200 })
+      .then((res) => {
+        if (active) setAllCatalog(res.items || []);
+      })
+      .catch(() => {
+        if (active) setAllCatalog([]);
+      })
+      .finally(() => {
+        if (active) setAllCatalogLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [refreshTick]);
+
+  // Silent periodic sync (45s when tab visible) keeping live prices & daily deltas aligned without skeleton flicker
+  useEffect(() => {
+    const id = window.setInterval(() => {
+      if (document.visibilityState === "visible") {
+        setSilentTick((t) => t + 1);
+      }
+    }, 45_000);
+    return () => window.clearInterval(id);
+  }, []);
+
+  useEffect(() => {
+    if (silentTick === 0) return;
+    let active = true;
+    const { scope: curScope, selectedCategory: curCat, streamSearch: curSearch } = filterStateRef.current;
+
+    fetchMarketsOverview({
+      scope: curScope,
+      category: curCat,
+      search: curSearch,
+      limit: 200,
+    })
+      .then((res) => {
+        if (!active) return;
+        setOverview(res);
+        setSelectedMarket((prev) => {
+          if (!prev) return res.items[0] || res.benchmarks[0] || null;
+          return (
+            res.items.find((x) => x.symbol === prev.symbol) ||
+            res.benchmarks.find((x) => x.symbol === prev.symbol) ||
+            prev
+          );
+        });
+      })
+      .catch(() => undefined);
+
+    fetchMarketsOverview({ scope: "all", limit: 200 })
+      .then((res) => {
+        if (active) setAllCatalog(res.items || []);
+      })
+      .catch(() => undefined);
+
+    return () => {
+      active = false;
+    };
+  }, [silentTick]);
+
   // Strict reset & abort controller on every market or timeframe switch
   const activeSymbol = selectedMarket?.symbol || "";
   useEffect(() => {
@@ -96,7 +175,18 @@ const DashboardHomePage: React.FC = () => {
 
     fetchMarketOhlcv(activeSymbol, timeframe, controller.signal)
       .then((res) => {
-        if (!controller.signal.aborted) setOhlcv(res);
+        if (controller.signal.aborted) return;
+        setOhlcv(res);
+        const curPrice = selectedPriceRef.current;
+        if (
+          res.latest_price !== null &&
+          curPrice !== null &&
+          Math.abs(res.latest_price - curPrice) > 0.005 &&
+          Date.now() - lastDriftSyncRef.current > 5_000
+        ) {
+          lastDriftSyncRef.current = Date.now();
+          setSilentTick((t) => t + 1);
+        }
       })
       .catch((err) => {
         if (!controller.signal.aborted && err?.name !== "CanceledError") {
@@ -112,6 +202,15 @@ const DashboardHomePage: React.FC = () => {
     };
   }, [activeSymbol, timeframe, refreshTick]);
 
+  const sortedOverviewItems = useMemo(() => {
+    const items = overview?.items || [];
+    return [...items].sort((a, b) => {
+      const favA = isFavorite(a.symbol) ? 0 : 1;
+      const favB = isFavorite(b.symbol) ? 0 : 1;
+      return favA - favB;
+    });
+  }, [overview?.items, isFavorite]);
+
   const periodStats = useMemo(() => {
     const pts = ohlcv?.points || [];
     if (!pts.length) return null;
@@ -122,9 +221,10 @@ const DashboardHomePage: React.FC = () => {
   }, [ohlcv]);
 
   const isKycApproved = user?.kyc_status === "APPROVED";
-  const displayPrice = ohlcv?.latest_price ?? selectedMarket?.price ?? null;
-  const displayDelta = ohlcv?.change_pct ?? selectedMarket?.change_pct ?? null;
-  const isDeltaPositive = (displayDelta ?? 0) >= 0;
+  const displayPrice = selectedMarket?.price ?? ohlcv?.latest_price ?? null;
+  const dailyDelta = selectedMarket?.change_pct ?? null;
+  const isDailyPositive = (dailyDelta ?? 0) >= 0;
+  const isChartPositive = (ohlcv?.change_pct ?? dailyDelta ?? 0) >= 0;
   const sourceStatus = overview?.source_status || "SOURCE_UNAVAILABLE";
   const categories = ["All", ...(overview?.categories || [])];
 
@@ -137,7 +237,7 @@ const DashboardHomePage: React.FC = () => {
 
   return (
     <DashboardLayout activeSection={activeSection} onSelectSection={setActiveSection}>
-      <div className="max-w-[1600px] mx-auto flex flex-col gap-6">
+      <div className="max-w-[1600px] mx-auto flex flex-col gap-6 pb-8">
         {/* Identity Verification (KYC) Banner matching Image 2 */}
         {!isKycApproved && (
           <motion.div
@@ -172,6 +272,41 @@ const DashboardHomePage: React.FC = () => {
         )}
 
         <AnimatePresence mode="wait">
+          {activeSection === "Dashboards" && (
+            <motion.div
+              key="section-dashboards"
+              initial={{ opacity: 0, y: 8 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -6 }}
+              transition={{ duration: 0.18 }}
+              className="flex flex-col gap-6"
+            >
+              <DashboardsPanel
+                markets={allCatalog}
+                loadingMarkets={allCatalogLoading}
+                onSelectMarket={handleSelectMarket}
+                onNavigateSection={setActiveSection}
+              />
+            </motion.div>
+          )}
+
+          {activeSection === "Portfolio" && (
+            <motion.div
+              key="section-portfolio"
+              initial={{ opacity: 0, y: 8 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -6 }}
+              transition={{ duration: 0.18 }}
+            >
+              <PortfolioPanel
+                markets={allCatalog}
+                loadingMarkets={allCatalogLoading}
+                onSelectMarket={handleSelectMarket}
+                onNavigateMarkets={() => setActiveSection("Oil & Gas Physical")}
+              />
+            </motion.div>
+          )}
+
           {activeSection === "News" && (
             <motion.div
               key="section-news"
@@ -219,6 +354,8 @@ const DashboardHomePage: React.FC = () => {
           )}
 
           {activeSection !== "Home" &&
+            activeSection !== "Dashboards" &&
+            activeSection !== "Portfolio" &&
             activeSection !== "News" &&
             activeSection !== "Market Price" &&
             activeSection !== "Oil & Gas Physical" && (
@@ -234,7 +371,7 @@ const DashboardHomePage: React.FC = () => {
               >
                 <h2 className="text-lg font-bold mb-1">{activeSection}</h2>
                 <p className={`text-sm ${darkMode ? "text-gray-400" : "text-[#646E82]"}`}>
-                  Módulo preparado dentro de la arquitectura HSO Trading. Selecciona Home, News, Market Price u Oil &amp; Gas Physical para revisar el flujo conectado en vivo con FuelTrack.
+                  Módulo preparado dentro de la arquitectura HSO Trading. Selecciona Home, Dashboards, Portfolio, News, Market Price u Oil &amp; Gas Physical.
                 </p>
               </motion.div>
             )}
@@ -246,7 +383,7 @@ const DashboardHomePage: React.FC = () => {
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0, y: -6 }}
               transition={{ duration: 0.18 }}
-              className="flex flex-col gap-6"
+              className="flex flex-col gap-7"
             >
               {/* TOP SECTION: Overview Chart (Left 60%) + 2x2 Benchmark KPI Cards (Right 40%) */}
               <div className="flex flex-col xl:flex-row gap-6">
@@ -285,15 +422,16 @@ const DashboardHomePage: React.FC = () => {
                           {formatMarketPrice(displayPrice, selectedMarket?.unit)}
                         </span>
                         <span
+                          title="Variación diaria de sesión FuelTrack"
                           className={`text-sm font-semibold mb-1 tabular-nums ${
-                            displayDelta === null
+                            dailyDelta === null
                               ? "text-gray-400"
-                              : isDeltaPositive
+                              : isDailyPositive
                               ? "text-emerald-500"
                               : "text-red-500"
                           }`}
                         >
-                          {formatChangePct(displayDelta)}
+                          {formatChangePct(dailyDelta)}
                         </span>
                         {selectedMarket?.unit && (
                           <span className={`text-xs mb-1.5 ${darkMode ? "text-gray-400" : "text-[#646E82]"}`}>
@@ -359,11 +497,11 @@ const DashboardHomePage: React.FC = () => {
                     loading={ohlcvLoading}
                     height={210}
                     unit={selectedMarket?.unit || "USD/bbl"}
-                    accentPositive={isDeltaPositive}
+                    accentPositive={isChartPositive}
                   />
                 </div>
 
-                {/* 2x2 Benchmark Cards (or Shimmer Skeletons while loading / cold) */}
+                {/* 2x2 Benchmark Cards */}
                 <div className="xl:w-2/5 grid grid-cols-1 sm:grid-cols-2 gap-4">
                   {overviewLoading && !overview?.benchmarks.length
                     ? [0, 1, 2, 3].map((idx) => (
@@ -381,11 +519,19 @@ const DashboardHomePage: React.FC = () => {
                         const chg = bm.change_pct;
                         const hasChg = chg !== null && chg !== undefined;
                         const pos = (chg ?? 0) >= 0;
+                        const fav = isFavorite(bm.symbol);
                         return (
-                          <motion.button
+                          <motion.div
                             key={bm.symbol}
-                            type="button"
+                            role="button"
+                            tabIndex={0}
                             onClick={() => setSelectedMarket(bm)}
+                            onKeyDown={(e) => {
+                              if (e.key === "Enter" || e.key === " ") {
+                                e.preventDefault();
+                                setSelectedMarket(bm);
+                              }
+                            }}
                             initial={{ opacity: 0, y: 8 }}
                             animate={{ opacity: 1, y: 0 }}
                             transition={{ duration: 0.22, delay: idx * 0.04 }}
@@ -403,11 +549,29 @@ const DashboardHomePage: React.FC = () => {
                           >
                             <div className="flex items-start justify-between gap-2 w-full">
                               <div className="min-w-0">
-                                <span className="text-[11px] font-mono font-bold text-red-600 dark:text-red-400 block truncate">
-                                  {bm.symbol}
-                                </span>
+                                <div className="flex items-center gap-1.5">
+                                  <button
+                                    type="button"
+                                    onClick={(e) => toggleFavorite(bm.symbol, e)}
+                                    title={fav ? "Quitar de favoritos" : "Agregar a favoritos"}
+                                    className="shrink-0 hover:scale-110 transition-transform cursor-pointer"
+                                  >
+                                    <Star
+                                      className={`w-3.5 h-3.5 ${
+                                        fav
+                                          ? "fill-amber-400 text-amber-500"
+                                          : darkMode
+                                          ? "text-gray-600 hover:text-amber-400"
+                                          : "text-slate-300 hover:text-amber-400"
+                                      }`}
+                                    />
+                                  </button>
+                                  <span className="text-[11px] font-mono font-bold text-red-600 dark:text-red-400 truncate">
+                                    {bm.symbol}
+                                  </span>
+                                </div>
                                 <span
-                                  className={`text-xs font-semibold line-clamp-1 ${
+                                  className={`text-xs font-semibold line-clamp-1 mt-0.5 ${
                                     darkMode ? "text-gray-200" : "text-[#0D1D3A]"
                                   }`}
                                 >
@@ -446,7 +610,7 @@ const DashboardHomePage: React.FC = () => {
                                 {bm.unit}
                               </span>
                             </div>
-                          </motion.button>
+                          </motion.div>
                         );
                       })}
                 </div>
@@ -469,15 +633,16 @@ const DashboardHomePage: React.FC = () => {
                         {formatMarketPrice(displayPrice, selectedMarket?.unit)}
                       </span>
                       <span
+                        title="Variación diaria de sesión FuelTrack"
                         className={`text-xs px-2.5 py-0.5 rounded-full font-bold tabular-nums ${
-                          displayDelta === null
+                          dailyDelta === null
                             ? "bg-slate-100 text-slate-500 dark:bg-gray-700 dark:text-gray-300"
-                            : isDeltaPositive
+                            : isDailyPositive
                             ? "bg-emerald-100 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-400"
                             : "bg-red-100 text-red-700 dark:bg-red-500/15 dark:text-red-400"
                         }`}
                       >
-                        {formatChangePct(displayDelta)}
+                        {formatChangePct(dailyDelta)} &bull; Sesión
                       </span>
                     </div>
 
@@ -565,7 +730,7 @@ const DashboardHomePage: React.FC = () => {
                     loading={ohlcvLoading}
                     height={295}
                     unit={selectedMarket?.unit || "USD/bbl"}
-                    accentPositive={isDeltaPositive}
+                    accentPositive={isChartPositive}
                   />
 
                   {selectedMarket && (
@@ -717,13 +882,13 @@ const DashboardHomePage: React.FC = () => {
                   </div>
 
                   {/* Live Scrollable Market List */}
-                  {overviewLoading && !overview?.items.length ? (
+                  {overviewLoading && !sortedOverviewItems.length ? (
                     <div className="space-y-3 flex-1">
                       {[0, 1, 2, 3].map((idx) => (
                         <div key={idx} className="h-[68px] w-full rounded-xl hso-skeleton" />
                       ))}
                     </div>
-                  ) : !overview?.items.length ? (
+                  ) : !sortedOverviewItems.length ? (
                     <div
                       className={`flex-1 min-h-[220px] rounded-xl border border-dashed flex items-center justify-center p-4 text-center text-xs ${
                         darkMode ? "border-gray-700 text-gray-400" : "border-slate-200 text-[#646E82]"
@@ -735,16 +900,24 @@ const DashboardHomePage: React.FC = () => {
                     </div>
                   ) : (
                     <div className="space-y-2 max-h-[380px] overflow-y-auto pr-1 pagination-thin-scroll">
-                      {overview.items.map((item) => {
+                      {sortedOverviewItems.map((item) => {
                         const isSel = selectedMarket?.symbol === item.symbol;
                         const chg = item.change_pct;
                         const hasChg = chg !== null && chg !== undefined;
                         const pos = (chg ?? 0) >= 0;
+                        const fav = isFavorite(item.symbol);
                         return (
-                          <button
+                          <div
                             key={item.symbol}
-                            type="button"
+                            role="button"
+                            tabIndex={0}
                             onClick={() => setSelectedMarket(item)}
+                            onKeyDown={(e) => {
+                              if (e.key === "Enter" || e.key === " ") {
+                                e.preventDefault();
+                                setSelectedMarket(item);
+                              }
+                            }}
                             className={`w-full text-left p-3 rounded-xl border transition-all flex items-center justify-between gap-3 cursor-pointer ${
                               isSel
                                 ? darkMode
@@ -757,6 +930,22 @@ const DashboardHomePage: React.FC = () => {
                           >
                             <div className="min-w-0 flex-1">
                               <div className="flex items-center gap-1.5">
+                                <button
+                                  type="button"
+                                  onClick={(e) => toggleFavorite(item.symbol, e)}
+                                  title={fav ? "Quitar de favoritos" : "Agregar a favoritos"}
+                                  className="shrink-0 hover:scale-110 transition-transform cursor-pointer"
+                                >
+                                  <Star
+                                    className={`w-3.5 h-3.5 ${
+                                      fav
+                                        ? "fill-amber-400 text-amber-500"
+                                        : darkMode
+                                        ? "text-gray-600 hover:text-amber-400"
+                                        : "text-slate-300 hover:text-amber-400"
+                                    }`}
+                                  />
+                                </button>
                                 <span
                                   className={`w-1.5 h-1.5 rounded-full shrink-0 ${
                                     item.is_physical_eligible ? "bg-emerald-500" : "bg-slate-400"
@@ -792,7 +981,7 @@ const DashboardHomePage: React.FC = () => {
                                 {formatChangePct(chg)}
                               </div>
                             </div>
-                          </button>
+                          </div>
                         );
                       })}
                     </div>

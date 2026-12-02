@@ -94,11 +94,35 @@ def resolve_anchor_spec(
     return AnchorSpec("DCOILWTICO", 1.0)
 
 
+def _norm_unit(unit: str) -> str:
+    u = (unit or "").strip().lower()
+    if "bbl" in u:
+        return "bbl"
+    if "gal" in u:
+        return "gal"
+    if "mmbtu" in u:
+        return "mmbtu"
+    return ""
+
+
+def unit_conversion_factor(stream_unit: str, anchor_unit: str) -> float:
+    """Return unit conversion multiplier between an upstream FuelTrack anchor and stream native unit."""
+    s = _norm_unit(stream_unit)
+    a = _norm_unit(anchor_unit)
+    if a == "bbl" and s == "gal":
+        return 1.0 / 42.0
+    if a == "gal" and s == "bbl":
+        return 42.0
+    return 1.0
+
+
 def compute_real_variation_pct(
     stream_price: float,
     anchor_price: Optional[float],
     anchor_change_pct: Optional[float],
     multiplier: float = 1.0,
+    stream_unit: str = "",
+    anchor_unit: str = "",
 ) -> Optional[float]:
     """Compute exact sovereign stream % change from its underlying FuelTrack anchor change."""
     if stream_price <= 0 or anchor_price is None or anchor_price <= 0 or anchor_change_pct is None:
@@ -106,8 +130,9 @@ def compute_real_variation_pct(
     denom = 1.0 + (float(anchor_change_pct) / 100.0)
     if denom <= 0:
         return None
+    effective_mult = float(multiplier) * unit_conversion_factor(stream_unit, anchor_unit)
     anchor_prev = float(anchor_price) / denom
-    scaled_delta = (float(anchor_price) - anchor_prev) * float(multiplier)
+    scaled_delta = (float(anchor_price) - anchor_prev) * effective_mult
     stream_prev = float(stream_price) - scaled_delta
     if stream_prev <= 0:
         return round(float(anchor_change_pct), 2)

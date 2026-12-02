@@ -14,7 +14,7 @@ from urllib.parse import urlparse
 import httpx
 
 from app.config import settings
-from app.integrations.fueltrack.anchor_resolver import compute_real_variation_pct, resolve_anchor_spec
+from app.integrations.fueltrack.anchor_resolver import compute_real_variation_pct, resolve_anchor_spec, unit_conversion_factor
 from app.integrations.fueltrack.physical_registry import classify_market_item
 from app.integrations.fueltrack.pipeline_cache import (
     CircuitBreaker,
@@ -232,16 +232,28 @@ class FuelTrackClient:
         )
         return list(res.value or [])
 
-    def _fetch_anchor_deltas(self) -> dict[str, tuple[float, Optional[float]]]:
-        """Fetch live FuelTrack anchor prices & daily change % strictly server-side (60s single-flight cache)."""
-        def _loader() -> dict[str, tuple[float, Optional[float]]]:
+    @staticmethod
+    def _infer_anchor_unit(ticker: str, raw_unit: Any) -> str:
+        u = str(raw_unit or "").strip()
+        if u:
+            return u
+        up = ticker.upper()
+        if "DCOIL" in up:
+            return "USD/bbl"
+        if "DHHNGSP" in up:
+            return "USD/MMBtu"
+        return "USD/gal"
+
+    def _fetch_anchor_deltas(self) -> dict[str, tuple[float, Optional[float], str]]:
+        """Fetch live FuelTrack anchor prices, daily change %, and units server-side (60s single-flight cache)."""
+        def _loader() -> dict[str, tuple[float, Optional[float], str]]:
             try:
                 payload = self._request_json("/public/prices", allow_404_empty=True)
             except Exception as exc:
                 logger.debug("Anchor delta fetch skipped: %s", exc)
                 return {}
             rows = self._extract_list(payload)
-            deltas: dict[str, tuple[float, Optional[float]]] = {}
+            deltas: dict[str, tuple[float, Optional[float], str]] = {}
             for row in rows:
                 t = str(row.get("ticker") or row.get("symbol") or "").strip().upper()
                 p = _safe_float(row.get("price") or row.get("fueltrack_price"), -1.0)
@@ -249,7 +261,8 @@ class FuelTrackClient:
                     continue
                 raw_chg = row.get("change_pct") if row.get("change_pct") is not None else row.get("pct_change")
                 chg = _safe_float(raw_chg, default=0.0) if raw_chg is not None else None
-                deltas[t] = (p, round(chg, 4) if chg is not None else None)
+                u = self._infer_anchor_unit(t, row.get("unit"))
+                deltas[t] = (p, round(chg, 4) if chg is not None else None, u)
             return deltas
 
         res = self._cache.get_or_load(
@@ -294,7 +307,7 @@ class FuelTrackClient:
         source_path: str,
         fetched_iso: str,
         sovereign_codes: set[str],
-        anchor_deltas: dict[str, tuple[float, Optional[float]]] | None = None,
+        anchor_deltas: dict[str, tuple[float, Optional[float], str]] | None = None,
     ) -> Optional[dict[str, Any]]:
         symbol = str(
             raw.get("ft_code")
@@ -328,6 +341,15 @@ class FuelTrackClient:
         if price < 0:
             return None
 
+        cls = classify_market_item(raw, sovereign_codes=sovereign_codes)
+        # Enforce clean sovereign FuelTrack attribution across every asset
+        source_name = "FuelTrack Price"
+        unit = str(
+            raw.get("native_unit")
+            or raw.get("unit")
+            or self._default_unit_for_symbol(symbol.upper(), cls["physical_group"])
+        ).strip()
+
         spec = resolve_anchor_spec(
             symbol,
             gov_public_anchor=str(raw.get("gov_public_anchor") or ""),
@@ -342,8 +364,15 @@ class FuelTrackClient:
         if raw_chg is not None:
             change_pct = round(_safe_float(raw_chg, 0.0), 4)
         elif anchor_deltas and spec.anchor_ticker in anchor_deltas:
-            a_price, a_chg = anchor_deltas[spec.anchor_ticker]
-            change_pct = compute_real_variation_pct(price, a_price, a_chg, spec.multiplier)
+            a_price, a_chg, a_unit = anchor_deltas[spec.anchor_ticker]
+            change_pct = compute_real_variation_pct(
+                price,
+                a_price,
+                a_chg,
+                spec.multiplier,
+                stream_unit=unit,
+                anchor_unit=a_unit,
+            )
 
         raw_dir = str(raw.get("direction") or "").lower().strip()
         if raw_dir in ("up", "down", "flat") and change_pct is not None:
@@ -355,14 +384,6 @@ class FuelTrackClient:
         else:
             direction = "flat"
 
-        cls = classify_market_item(raw, sovereign_codes=sovereign_codes)
-        # Enforce clean sovereign FuelTrack attribution across every asset
-        source_name = "FuelTrack Price"
-        unit = str(
-            raw.get("native_unit")
-            or raw.get("unit")
-            or self._default_unit_for_symbol(symbol.upper(), cls["physical_group"])
-        ).strip()
         src_ts = str(
             raw.get("source_timestamp")
             or raw.get("updated_at")
@@ -495,10 +516,13 @@ class FuelTrackClient:
                             region=str(row.get("region") or row.get("sub_region") or ""),
                         )
                         a_info = anchor_deltas.get(spec.anchor_ticker)
+                        a_unit = a_info[2] if a_info else self._infer_anchor_unit(spec.anchor_ticker, None)
                         stream_meta[sym_u] = {
                             "price": item["price"],
+                            "unit": item["unit"],
                             "anchor_ticker": spec.anchor_ticker,
                             "multiplier": spec.multiplier,
+                            "unit_factor": unit_conversion_factor(item["unit"], a_unit),
                             "anchor_price": a_info[0] if a_info else None,
                         }
             else:
@@ -703,15 +727,15 @@ class FuelTrackClient:
 
         raw_points: list[dict[str, Any]] = res.value["all_points"]
         if stream_meta and raw_points:
-            mult = float(stream_meta.get("multiplier") or 1.0)
-            latest_anchor = float(stream_meta.get("anchor_price") or raw_points[-1]["close"])
-            diff = float(stream_meta["price"]) - (latest_anchor * mult)
+            scale = float(stream_meta.get("multiplier") or 1.0) * float(stream_meta.get("unit_factor") or 1.0)
+            latest_raw = float(raw_points[-1]["close"])
+            diff = float(stream_meta["price"]) - (latest_raw * scale)
             all_points = []
             for p in raw_points:
-                c = round(max(0.0001, p["close"] * mult + diff), 6)
-                o = round(max(0.0001, p["open"] * mult + diff), 6)
-                h = round(max(c, p["high"] * mult + diff), 6)
-                l = round(max(0.0001, min(c, p["low"] * mult + diff)), 6)
+                c = round(max(0.0001, p["close"] * scale + diff), 6)
+                o = round(max(0.0001, p["open"] * scale + diff), 6)
+                h = round(max(c, p["high"] * scale + diff), 6)
+                l = round(max(0.0001, min(c, p["low"] * scale + diff)), 6)
                 all_points.append(
                     {
                         "time": p["time"],
