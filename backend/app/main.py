@@ -1,6 +1,8 @@
-"""FastAPI application entrypoint for HSO Trading (Phase 1A Auth & Health)."""
+"""FastAPI application entrypoint for HSO Trading (Auth, Markets, Physical Oil & Gas, News)."""
 from __future__ import annotations
 
+import asyncio
+import contextlib
 import logging
 from contextlib import asynccontextmanager
 
@@ -8,11 +10,14 @@ from fastapi import FastAPI, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 from starlette.middleware.base import BaseHTTPMiddleware
 
+from app.api.market_router import router as market_router
 from app.auth.auth_router import router as auth_router
 from app.config import settings
 from app.db.database import init_db
+from app.integrations.fueltrack.client import get_fueltrack_client
 
 logging.basicConfig(level=getattr(logging, settings.LOG_LEVEL.upper(), logging.INFO))
+logger = logging.getLogger(__name__)
 
 
 class SecurityHeadersMiddleware(BaseHTTPMiddleware):
@@ -26,10 +31,32 @@ class SecurityHeadersMiddleware(BaseHTTPMiddleware):
         return response
 
 
+async def _fueltrack_background_poller() -> None:
+    """Periodically refresh shared FuelTrack snapshots to protect upstream API keys under heavy concurrency."""
+    client = get_fueltrack_client()
+    interval = max(15, int(settings.FUELTRACK_BG_REFRESH_SECONDS))
+    while True:
+        try:
+            await asyncio.to_thread(client.warm_cache)
+        except Exception as exc:
+            logger.debug("FuelTrack background poller error: %s", exc)
+        await asyncio.sleep(interval)
+
+
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     init_db()
-    yield
+    poller_task: asyncio.Task[None] | None = None
+    client = get_fueltrack_client()
+    if settings.FUELTRACK_ENABLE_BG_POLLER and client.is_configured:
+        poller_task = asyncio.create_task(_fueltrack_background_poller())
+    try:
+        yield
+    finally:
+        if poller_task is not None:
+            poller_task.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await poller_task
 
 
 def create_app() -> FastAPI:
@@ -58,6 +85,8 @@ def create_app() -> FastAPI:
 
     app.include_router(auth_router)
     app.include_router(auth_router, prefix="/api")
+    app.include_router(market_router)
+    app.include_router(market_router, prefix="/api")
     return app
 
 

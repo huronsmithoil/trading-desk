@@ -1,35 +1,139 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
-import { ChevronRight, Search, ShieldAlert, X } from "lucide-react";
+import { ChevronRight, RefreshCw, Search, ShieldAlert, ShieldCheck, X } from "lucide-react";
 import DashboardLayout, { DashboardSectionKey } from "../layouts/DashboardLayout";
 import { useAuth } from "../context/AuthContext";
 import { useTheme } from "../context/ThemeContext";
-
-type TimeFrame = "1W" | "1M" | "1Y" | "ALL";
-type OilGasCategory = "All (93)" | "Crude Oil (86)" | "Natural Gas & NGLs (7)";
-
-const TIMEFRAME_DATES: Record<TimeFrame, string[]> = {
-  "1W": ["25 nov", "26 nov", "27 nov", "28 nov", "29 nov", "30 nov", "1 dic"],
-  "1M": ["4 nov", "8 nov", "12 nov", "16 nov", "20 nov", "24 nov", "28 nov", "1 dic"],
-  "1Y": ["Ene", "Mar", "May", "Jul", "Sep", "Nov", "Dic"],
-  ALL: ["2022", "2023", "2024", "2025", "2026"],
-};
+import InteractivePriceChart from "../components/markets/InteractivePriceChart";
+import NewsPanel from "../components/markets/NewsPanel";
+import MarketsExplorerPanel from "../components/markets/MarketsExplorerPanel";
+import {
+  ChartTimeframe,
+  MarketItem,
+  MarketOverviewResponse,
+  MarketScope,
+  OhlcvResponse,
+  fetchMarketOhlcv,
+  fetchMarketsOverview,
+  formatChangePct,
+  formatMarketPrice,
+} from "../services/marketApi";
 
 const DashboardHomePage: React.FC = () => {
   const { user, refreshProfile } = useAuth();
   const { darkMode } = useTheme();
 
   const [activeSection, setActiveSection] = useState<DashboardSectionKey>("Home");
-  const [timeframe, setTimeframe] = useState<TimeFrame>("1M");
-  const [oilGasCategory, setOilGasCategory] = useState<OilGasCategory>("All (93)");
+  const [timeframe, setTimeframe] = useState<ChartTimeframe>("1M");
+  const [scope, setScope] = useState<MarketScope>("physical");
+  const [selectedCategory, setSelectedCategory] = useState<string>("All");
   const [streamSearch, setStreamSearch] = useState("");
   const [showKYCModal, setShowKYCModal] = useState(false);
+
+  const [overview, setOverview] = useState<MarketOverviewResponse | null>(null);
+  const [overviewLoading, setOverviewLoading] = useState(true);
+  const [selectedMarket, setSelectedMarket] = useState<MarketItem | null>(null);
+  const [ohlcv, setOhlcv] = useState<OhlcvResponse | null>(null);
+  const [ohlcvLoading, setOhlcvLoading] = useState(true);
+  const [refreshTick, setRefreshTick] = useState(0);
 
   useEffect(() => {
     refreshProfile().catch(() => undefined);
   }, [refreshProfile]);
 
+  // Fetch overview filtered in backend RAM cache (safe under high concurrency)
+  useEffect(() => {
+    let active = true;
+    const timer = window.setTimeout(async () => {
+      setOverviewLoading(true);
+      try {
+        const res = await fetchMarketsOverview({
+          scope,
+          category: selectedCategory,
+          search: streamSearch,
+          limit: 200,
+        });
+        if (!active) return;
+        setOverview(res);
+        setSelectedMarket((prev) => {
+          if (prev) {
+            const inItems = res.items.find((x) => x.symbol === prev.symbol);
+            if (inItems) return inItems;
+            const inBench =
+              scope === "all" || prev.is_physical_eligible
+                ? res.benchmarks.find((x) => x.symbol === prev.symbol)
+                : undefined;
+            if (inBench && selectedCategory === "All" && !streamSearch.trim()) {
+              return inBench;
+            }
+          }
+          return res.items[0] || res.benchmarks[0] || null;
+        });
+      } catch {
+        if (active) setOverview(null);
+      } finally {
+        if (active) setOverviewLoading(false);
+      }
+    }, 140);
+
+    return () => {
+      active = false;
+      window.clearTimeout(timer);
+    };
+  }, [scope, selectedCategory, streamSearch, refreshTick]);
+
+  // Strict reset & abort controller on every market or timeframe switch
+  const activeSymbol = selectedMarket?.symbol || "";
+  useEffect(() => {
+    if (!activeSymbol) {
+      setOhlcv(null);
+      setOhlcvLoading(false);
+      return;
+    }
+    const controller = new AbortController();
+    setOhlcv(null);
+    setOhlcvLoading(true);
+
+    fetchMarketOhlcv(activeSymbol, timeframe, controller.signal)
+      .then((res) => {
+        if (!controller.signal.aborted) setOhlcv(res);
+      })
+      .catch((err) => {
+        if (!controller.signal.aborted && err?.name !== "CanceledError") {
+          setOhlcv(null);
+        }
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setOhlcvLoading(false);
+      });
+
+    return () => {
+      controller.abort();
+    };
+  }, [activeSymbol, timeframe, refreshTick]);
+
+  const periodStats = useMemo(() => {
+    const pts = ohlcv?.points || [];
+    if (!pts.length) return null;
+    const periodHigh = Math.max(...pts.map((p) => p.high));
+    const periodLow = Math.min(...pts.map((p) => p.low));
+    const periodReturn = ohlcv?.change_pct ?? null;
+    return { periodHigh, periodLow, periodReturn };
+  }, [ohlcv]);
+
   const isKycApproved = user?.kyc_status === "APPROVED";
+  const displayPrice = ohlcv?.latest_price ?? selectedMarket?.price ?? null;
+  const displayDelta = ohlcv?.change_pct ?? selectedMarket?.change_pct ?? null;
+  const isDeltaPositive = (displayDelta ?? 0) >= 0;
+  const sourceStatus = overview?.source_status || "SOURCE_UNAVAILABLE";
+  const categories = ["All", ...(overview?.categories || [])];
+
+  const handleSelectMarket = (item: MarketItem) => {
+    setSelectedMarket(item);
+    if (activeSection !== "Home") {
+      setActiveSection("Home");
+    }
+  };
 
   return (
     <DashboardLayout activeSection={activeSection} onSelectSection={setActiveSection}>
@@ -39,7 +143,7 @@ const DashboardHomePage: React.FC = () => {
           <motion.div
             initial={{ opacity: 0, y: -6 }}
             animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.25 }}
+            transition={{ duration: 0.22 }}
             className={`p-3.5 sm:px-5 rounded-2xl border flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs shadow-2xs ${
               darkMode
                 ? "bg-amber-500/10 border-amber-500/25 text-amber-300"
@@ -67,278 +171,637 @@ const DashboardHomePage: React.FC = () => {
           </motion.div>
         )}
 
-        {/* Section-specific view when user navigates outside Home */}
-        {activeSection !== "Home" && (
-          <motion.div
-            key={activeSection}
-            initial={{ opacity: 0, y: 8 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.2 }}
-            className={`p-6 rounded-2xl border shadow-[0_4px_20px_rgba(0,0,0,0.04)] ${
-              darkMode ? "bg-gray-800 border-gray-700 text-gray-100" : "bg-white border-[#EAECEF] text-[#0D1D3A]"
-            }`}
-          >
-            <h2 className="text-lg font-bold mb-1">{activeSection}</h2>
-            <p className={`text-sm ${darkMode ? "text-gray-400" : "text-[#646E82]"}`}>
-              {activeSection === "Oil & Gas Physical"
-                ? "Catálogo soberano de 93 corrientes físicas Oil & Gas (86 Crudos FT-CRU + 7 Gas/NGLs FT-NG/NGL) listo para conectar con ArgusFK_2 en Fase 1B."
-                : "Vista preparada dentro de la arquitectura HSO Trading. Selecciona Home en el menú lateral para regresar al tablero principal."}
-            </p>
-          </motion.div>
-        )}
+        <AnimatePresence mode="wait">
+          {activeSection === "News" && (
+            <motion.div
+              key="section-news"
+              initial={{ opacity: 0, y: 8 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -6 }}
+              transition={{ duration: 0.18 }}
+            >
+              <NewsPanel />
+            </motion.div>
+          )}
 
-        {/* TOP SECTION: Overview Chart (Left 60%) + 2x2 Shimmer Skeleton Cards (Right 40%) */}
-        <div className="flex flex-col xl:flex-row gap-6">
-          {/* Physical Oil & Gas Overview Card */}
-          <motion.div
-            initial={{ opacity: 0, y: 10 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.26 }}
-            className={`xl:w-3/5 p-6 rounded-2xl border shadow-[0_4px_20px_rgba(0,0,0,0.04)] flex flex-col justify-between transition-colors duration-200 ${
-              darkMode ? "bg-gray-800 border-gray-700" : "bg-white border-[#EAECEF]"
-            }`}
-          >
-            <div className="flex flex-wrap justify-between items-start gap-4 mb-3">
-              <div>
-                <h2 className={`text-base sm:text-lg font-semibold ${darkMode ? "text-gray-300" : "text-[#646E82]"}`}>
-                  Physical Oil &amp; Gas Overview
-                </h2>
-                <div className="flex items-end gap-3 mt-1">
-                  <span
-                    className={`text-3xl font-bold tabular-nums tracking-tight ${
-                      darkMode ? "text-white" : "text-[#0D1D3A]"
-                    }`}
-                  >
-                    $0.00
-                  </span>
-                  <span className="text-sm font-semibold text-emerald-500 mb-1 tabular-nums">+0.00%</span>
+          {activeSection === "Market Price" && (
+            <motion.div
+              key="section-market-price"
+              initial={{ opacity: 0, y: 8 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -6 }}
+              transition={{ duration: 0.18 }}
+            >
+              <MarketsExplorerPanel
+                initialScope="all"
+                title="Market Price — Todos los Mercados FuelTrack"
+                subtitle="Catálogo completo FuelTrack (156 activos FT-*): filtra entre Físicos Oil & Gas y referencias de mercado"
+                onSelectForChart={handleSelectMarket}
+              />
+            </motion.div>
+          )}
+
+          {activeSection === "Oil & Gas Physical" && (
+            <motion.div
+              key="section-physical"
+              initial={{ opacity: 0, y: 8 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -6 }}
+              transition={{ duration: 0.18 }}
+            >
+              <MarketsExplorerPanel
+                initialScope="physical"
+                title="Oil & Gas Physical — Envíos Físicos Elegibles"
+                subtitle="Corrientes soberanas puras Oil & Gas (Crude Oil + Natural Gas & NGLs) bajo estándar FuelTrack Price"
+                onSelectForChart={handleSelectMarket}
+              />
+            </motion.div>
+          )}
+
+          {activeSection !== "Home" &&
+            activeSection !== "News" &&
+            activeSection !== "Market Price" &&
+            activeSection !== "Oil & Gas Physical" && (
+              <motion.div
+                key={`section-${activeSection}`}
+                initial={{ opacity: 0, y: 8 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -6 }}
+                transition={{ duration: 0.18 }}
+                className={`p-6 rounded-2xl border shadow-[0_4px_20px_rgba(0,0,0,0.04)] ${
+                  darkMode ? "bg-gray-800 border-gray-700 text-gray-100" : "bg-white border-[#EAECEF] text-[#0D1D3A]"
+                }`}
+              >
+                <h2 className="text-lg font-bold mb-1">{activeSection}</h2>
+                <p className={`text-sm ${darkMode ? "text-gray-400" : "text-[#646E82]"}`}>
+                  Módulo preparado dentro de la arquitectura HSO Trading. Selecciona Home, News, Market Price u Oil &amp; Gas Physical para revisar el flujo conectado en vivo con FuelTrack.
+                </p>
+              </motion.div>
+            )}
+
+          {activeSection === "Home" && (
+            <motion.div
+              key="section-home"
+              initial={{ opacity: 0, y: 8 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -6 }}
+              transition={{ duration: 0.18 }}
+              className="flex flex-col gap-6"
+            >
+              {/* TOP SECTION: Overview Chart (Left 60%) + 2x2 Benchmark KPI Cards (Right 40%) */}
+              <div className="flex flex-col xl:flex-row gap-6">
+                {/* Overview Card */}
+                <div
+                  className={`xl:w-3/5 p-6 rounded-2xl border shadow-[0_4px_20px_rgba(0,0,0,0.04)] flex flex-col justify-between transition-colors duration-200 ${
+                    darkMode ? "bg-gray-800 border-gray-700" : "bg-white border-[#EAECEF]"
+                  }`}
+                >
+                  <div className="flex flex-wrap justify-between items-start gap-4 mb-3">
+                    <div>
+                      <div className="flex items-center gap-2">
+                        <h2 className={`text-base sm:text-lg font-semibold ${darkMode ? "text-gray-300" : "text-[#646E82]"}`}>
+                          {selectedMarket ? selectedMarket.name : "Market Assets Overview"}
+                        </h2>
+                        {selectedMarket && (
+                          <span
+                            className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
+                              selectedMarket.is_physical_eligible
+                                ? "bg-emerald-500/12 text-emerald-600 dark:text-emerald-300"
+                                : darkMode
+                                ? "bg-gray-700 text-gray-300"
+                                : "bg-slate-100 text-slate-600"
+                            }`}
+                          >
+                            {selectedMarket.is_physical_eligible ? "Físico Elegible" : "Referencia"}
+                          </span>
+                        )}
+                      </div>
+                      <div className="flex items-end gap-3 mt-1">
+                        <span
+                          className={`text-3xl font-bold tabular-nums tracking-tight ${
+                            darkMode ? "text-white" : "text-[#0D1D3A]"
+                          }`}
+                        >
+                          {formatMarketPrice(displayPrice, selectedMarket?.unit)}
+                        </span>
+                        <span
+                          className={`text-sm font-semibold mb-1 tabular-nums ${
+                            displayDelta === null
+                              ? "text-gray-400"
+                              : isDeltaPositive
+                              ? "text-emerald-500"
+                              : "text-red-500"
+                          }`}
+                        >
+                          {formatChangePct(displayDelta)}
+                        </span>
+                        {selectedMarket?.unit && (
+                          <span className={`text-xs mb-1.5 ${darkMode ? "text-gray-400" : "text-[#646E82]"}`}>
+                            {selectedMarket.unit}
+                          </span>
+                        )}
+                      </div>
+                    </div>
+
+                    {/* Animated Timeframe Selector (1W | 1M | 3M | 1Y | ALL) */}
+                    <div className="flex items-center gap-2">
+                      <div className="flex items-center gap-1">
+                        {(["1W", "1M", "3M", "1Y", "ALL"] as ChartTimeframe[]).map((range) => {
+                          const active = timeframe === range;
+                          return (
+                            <button
+                              key={range}
+                              type="button"
+                              onClick={() => setTimeframe(range)}
+                              className={`relative px-3 py-1 text-xs font-semibold rounded-lg transition-colors cursor-pointer ${
+                                active
+                                  ? darkMode
+                                    ? "text-blue-300"
+                                    : "text-blue-600"
+                                  : darkMode
+                                  ? "text-gray-400 hover:bg-gray-700"
+                                  : "text-[#646E82] hover:bg-gray-50"
+                              }`}
+                            >
+                              {active && (
+                                <motion.span
+                                  layoutId="overview-tf-pill"
+                                  transition={{ type: "spring", stiffness: 420, damping: 32 }}
+                                  className={`absolute inset-0 rounded-lg ${
+                                    darkMode ? "bg-blue-500/20" : "bg-blue-50"
+                                  }`}
+                                />
+                              )}
+                              <span className="relative z-10">{range}</span>
+                            </button>
+                          );
+                        })}
+                      </div>
+
+                      <button
+                        type="button"
+                        onClick={() => setRefreshTick((t) => t + 1)}
+                        title="Actualizar cotizaciones"
+                        className={`p-1.5 rounded-lg border transition-colors cursor-pointer ${
+                          darkMode
+                            ? "border-gray-700 text-gray-300 hover:bg-gray-700"
+                            : "border-[#EAECEF] text-[#646E82] hover:bg-slate-50"
+                        }`}
+                      >
+                        <RefreshCw className={`w-3.5 h-3.5 ${overviewLoading || ohlcvLoading ? "animate-spin" : ""}`} />
+                      </button>
+                    </div>
+                  </div>
+
+                  <InteractivePriceChart
+                    symbol={activeSymbol}
+                    points={ohlcv?.points || []}
+                    loading={ohlcvLoading}
+                    height={210}
+                    unit={selectedMarket?.unit || "USD/bbl"}
+                    accentPositive={isDeltaPositive}
+                  />
+                </div>
+
+                {/* 2x2 Benchmark Cards (or Shimmer Skeletons while loading / cold) */}
+                <div className="xl:w-2/5 grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  {overviewLoading && !overview?.benchmarks.length
+                    ? [0, 1, 2, 3].map((idx) => (
+                        <div
+                          key={idx}
+                          className={`h-[132px] rounded-2xl border p-4 ${
+                            darkMode ? "bg-gray-800/80 border-gray-700" : "bg-white border-[#EAECEF] shadow-[0_4px_20px_rgba(0,0,0,0.03)]"
+                          }`}
+                        >
+                          <div className="h-full w-full rounded-xl hso-skeleton" />
+                        </div>
+                      ))
+                    : (overview?.benchmarks || []).slice(0, 4).map((bm, idx) => {
+                        const active = selectedMarket?.symbol === bm.symbol;
+                        const chg = bm.change_pct;
+                        const hasChg = chg !== null && chg !== undefined;
+                        const pos = (chg ?? 0) >= 0;
+                        return (
+                          <motion.button
+                            key={bm.symbol}
+                            type="button"
+                            onClick={() => setSelectedMarket(bm)}
+                            initial={{ opacity: 0, y: 8 }}
+                            animate={{ opacity: 1, y: 0 }}
+                            transition={{ duration: 0.22, delay: idx * 0.04 }}
+                            whileHover={{ y: -2 }}
+                            whileTap={{ scale: 0.99 }}
+                            className={`text-left h-[132px] rounded-2xl border p-4 flex flex-col justify-between transition-colors cursor-pointer ${
+                              active
+                                ? darkMode
+                                  ? "bg-gray-800 border-red-500/70 ring-1 ring-red-500/30"
+                                  : "bg-white border-red-400 shadow-[0_6px_22px_rgba(220,38,38,0.08)]"
+                                : darkMode
+                                ? "bg-gray-800/85 border-gray-700 hover:border-gray-600"
+                                : "bg-white border-[#EAECEF] hover:border-slate-300 shadow-[0_4px_20px_rgba(0,0,0,0.03)]"
+                            }`}
+                          >
+                            <div className="flex items-start justify-between gap-2 w-full">
+                              <div className="min-w-0">
+                                <span className="text-[11px] font-mono font-bold text-red-600 dark:text-red-400 block truncate">
+                                  {bm.symbol}
+                                </span>
+                                <span
+                                  className={`text-xs font-semibold line-clamp-1 ${
+                                    darkMode ? "text-gray-200" : "text-[#0D1D3A]"
+                                  }`}
+                                >
+                                  {bm.name}
+                                </span>
+                                {bm.basin_hub && (
+                                  <span className={`text-[10px] truncate block ${darkMode ? "text-gray-400" : "text-[#646E82]"}`}>
+                                    {bm.basin_hub}
+                                  </span>
+                                )}
+                              </div>
+                              <span
+                                className={`text-[10px] font-bold px-2 py-0.5 rounded-full shrink-0 tabular-nums ${
+                                  !hasChg
+                                    ? darkMode
+                                      ? "bg-gray-700 text-gray-300"
+                                      : "bg-slate-100 text-slate-500"
+                                    : pos
+                                    ? "bg-emerald-500/12 text-emerald-600 dark:text-emerald-400"
+                                    : "bg-red-500/12 text-red-600 dark:text-red-400"
+                                }`}
+                              >
+                                {formatChangePct(chg)}
+                              </span>
+                            </div>
+
+                            <div className="flex items-baseline justify-between gap-2 w-full">
+                              <span
+                                className={`text-xl font-bold tabular-nums ${
+                                  darkMode ? "text-white" : "text-[#0D1D3A]"
+                                }`}
+                              >
+                                {formatMarketPrice(bm.price, bm.unit)}
+                              </span>
+                              <span className={`text-[10px] font-medium ${darkMode ? "text-gray-400" : "text-[#646E82]"}`}>
+                                {bm.unit}
+                              </span>
+                            </div>
+                          </motion.button>
+                        );
+                      })}
                 </div>
               </div>
 
-              {/* Animated Timeframe Selector (1W | 1M | 1Y | ALL) */}
-              <div className="flex items-center gap-1.5">
-                {(["1W", "1M", "1Y", "ALL"] as TimeFrame[]).map((range) => {
-                  const active = timeframe === range;
-                  return (
-                    <button
-                      key={range}
-                      type="button"
-                      onClick={() => setTimeframe(range)}
-                      className={`relative px-3 py-1 text-xs font-semibold rounded-lg transition-colors cursor-pointer ${
-                        active
-                          ? darkMode
-                            ? "text-blue-300"
-                            : "text-blue-600"
-                          : darkMode
-                          ? "text-gray-400 hover:bg-gray-700"
-                          : "text-[#646E82] hover:bg-gray-50"
-                      }`}
-                    >
-                      {active && (
-                        <motion.span
-                          layoutId="overview-tf-pill"
-                          transition={{ type: "spring", stiffness: 420, damping: 32 }}
-                          className={`absolute inset-0 rounded-lg ${
-                            darkMode ? "bg-blue-500/20" : "bg-blue-50"
-                          }`}
-                        />
-                      )}
-                      <span className="relative z-10">{range}</span>
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-
-            {/* Clean Zero-Mock Baseline Chart */}
-            <div className="flex-1 min-h-[210px] flex flex-col justify-between pt-4">
-              <div className="relative flex-1 flex items-center">
-                <svg
-                  viewBox="0 0 600 150"
-                  preserveAspectRatio="none"
-                  className="w-full h-[160px] overflow-visible"
-                  aria-label="Physical Oil and Gas Overview Baseline"
-                >
-                  <defs>
-                    <linearGradient id="hsoOverviewFill" x1="0" y1="0" x2="0" y2="1">
-                      <stop offset="0%" stopColor="#10B981" stopOpacity="0.18" />
-                      <stop offset="100%" stopColor="#10B981" stopOpacity="0" />
-                    </linearGradient>
-                  </defs>
-                  {/* Subtle horizontal gridlines */}
-                  <line
-                    x1="0"
-                    y1="25"
-                    x2="600"
-                    y2="25"
-                    stroke={darkMode ? "#374151" : "#EAECEF"}
-                    strokeDasharray="4 4"
-                  />
-                  <line
-                    x1="0"
-                    y1="125"
-                    x2="600"
-                    y2="125"
-                    stroke={darkMode ? "#374151" : "#EAECEF"}
-                    strokeDasharray="4 4"
-                  />
-                  {/* Baseline Fill & Emerald Line */}
-                  <path d="M 0 75 L 600 75 L 600 150 L 0 150 Z" fill="url(#hsoOverviewFill)" />
-                  <motion.line
-                    key={timeframe}
-                    initial={{ pathLength: 0.2, opacity: 0.6 }}
-                    animate={{ pathLength: 1, opacity: 1 }}
-                    transition={{ duration: 0.35, ease: "easeOut" }}
-                    x1="0"
-                    y1="75"
-                    x2="600"
-                    y2="75"
-                    stroke="#10B981"
-                    strokeWidth="2.5"
-                    strokeLinecap="round"
-                  />
-                </svg>
-              </div>
-
-              <div
-                className={`flex justify-between text-[11px] pt-2 tabular-nums ${
-                  darkMode ? "text-gray-400" : "text-[#646E82]"
-                }`}
-              >
-                {TIMEFRAME_DATES[timeframe].map((lbl) => (
-                  <span key={lbl}>{lbl}</span>
-                ))}
-              </div>
-            </div>
-          </motion.div>
-
-          {/* 2x2 Shimmer Skeleton Grid matching Image 2 */}
-          <div className="xl:w-2/5 grid grid-cols-1 sm:grid-cols-2 gap-4">
-            {[0, 1, 2, 3].map((idx) => (
-              <motion.div
-                key={idx}
-                initial={{ opacity: 0, y: 10 }}
-                animate={{ opacity: 1, y: 0 }}
-                transition={{ duration: 0.25, delay: idx * 0.04 }}
-                className={`h-[132px] rounded-2xl border p-4 flex flex-col justify-between ${
-                  darkMode ? "bg-gray-800/80 border-gray-700" : "bg-white border-[#EAECEF] shadow-[0_4px_20px_rgba(0,0,0,0.03)]"
-                }`}
-              >
-                <div className="h-full w-full rounded-xl hso-skeleton" />
-              </motion.div>
-            ))}
-          </div>
-        </div>
-
-        {/* BOTTOM SECTION: Benchmark Canvas (Left 70%) + Physical Oil & Gas Selector (Right 30%) */}
-        <div className="flex flex-col xl:flex-row gap-6">
-          {/* Left: Physical Benchmark Canvas */}
-          <motion.div
-            initial={{ opacity: 0, y: 12 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.28, delay: 0.08 }}
-            className={`xl:w-[70%] p-6 rounded-2xl border shadow-[0_4px_20px_rgba(0,0,0,0.04)] flex flex-col transition-colors duration-200 ${
-              darkMode ? "bg-gray-800 border-gray-700" : "bg-white border-[#EAECEF]"
-            }`}
-          >
-            <div className="flex items-center justify-between mb-5">
-              <div className="flex items-center gap-3">
-                <h2 className={`text-lg sm:text-xl font-bold ${darkMode ? "text-white" : "text-[#0D1D3A]"}`}>
-                  Oil &amp; Gas Physical Benchmark
-                </h2>
-                <span className={`text-sm font-semibold tabular-nums ${darkMode ? "text-gray-300" : "text-[#646E82]"}`}>
-                  -
-                </span>
-                <span className="text-xs px-2.5 py-0.5 rounded-full font-bold bg-emerald-100 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-400 tabular-nums">
-                  +0.00%
-                </span>
-              </div>
-              <span
-                className={`hidden sm:inline-flex text-[11px] font-semibold px-2.5 py-1 rounded-lg ${
-                  darkMode ? "bg-gray-700/80 text-gray-300" : "bg-slate-100 text-slate-600"
-                }`}
-              >
-                Precio FuelTrack &bull; Fase 1B
-              </span>
-            </div>
-
-            <div className="flex-1 min-h-[340px] w-full rounded-xl hso-skeleton" />
-          </motion.div>
-
-          {/* Right: Physical Oil & Gas Panel (Strictly NO Markets/Argus/Yahoo/DTN/Crypto/Metals) */}
-          <motion.div
-            initial={{ opacity: 0, y: 12 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.28, delay: 0.12 }}
-            className={`xl:w-[30%] p-6 rounded-2xl border shadow-[0_4px_20px_rgba(0,0,0,0.04)] flex flex-col transition-colors duration-200 ${
-              darkMode ? "bg-gray-800 border-gray-700" : "bg-white border-[#EAECEF]"
-            }`}
-          >
-            <div className="flex flex-col gap-3 mb-5">
-              <div className="flex items-center justify-between">
-                <h2 className={`text-lg font-semibold ${darkMode ? "text-gray-200" : "text-[#0D1D3A]"}`}>
-                  Physical Oil &amp; Gas
-                </h2>
-                <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-md bg-emerald-500/10 text-emerald-600 dark:text-emerald-400">
-                  93 Streams
-                </span>
-              </div>
-
-              {/* Animated Category Filter Chips (Crude & Gas Only) */}
-              <div className="flex flex-wrap gap-2">
-                {(["All (93)", "Crude Oil (86)", "Natural Gas & NGLs (7)"] as OilGasCategory[]).map((cat) => {
-                  const active = oilGasCategory === cat;
-                  return (
-                    <button
-                      key={cat}
-                      type="button"
-                      onClick={() => setOilGasCategory(cat)}
-                      className={`relative text-[11px] px-2.5 py-1 font-semibold rounded-md transition-colors cursor-pointer ${
-                        active
-                          ? "text-white"
-                          : darkMode
-                          ? "bg-gray-700 text-gray-300 hover:bg-gray-600"
-                          : "bg-gray-100 text-gray-600 hover:bg-gray-200"
-                      }`}
-                    >
-                      {active && (
-                        <motion.span
-                          layoutId="oilgas-cat-pill"
-                          transition={{ type: "spring", stiffness: 420, damping: 32 }}
-                          className="absolute inset-0 rounded-md bg-red-600"
-                        />
-                      )}
-                      <span className="relative z-10">{cat}</span>
-                    </button>
-                  );
-                })}
-              </div>
-
-              {/* Search Input */}
-              <div className="relative">
-                <Search className="w-3.5 h-3.5 text-gray-400 absolute left-3 top-1/2 -translate-y-1/2" />
-                <input
-                  type="text"
-                  value={streamSearch}
-                  onChange={(e) => setStreamSearch(e.target.value)}
-                  placeholder="Search Oil & Gas streams (FT-*)..."
-                  className={`w-full pl-8 pr-3 py-2 text-xs rounded-lg border focus:outline-none focus:ring-2 focus:ring-red-500/40 ${
-                    darkMode
-                      ? "bg-gray-700 border-gray-600 text-gray-100 placeholder:text-gray-400"
-                      : "bg-gray-50 border-gray-200 text-gray-800 placeholder:text-gray-400"
+              {/* BOTTOM SECTION: Detailed Chart (Left 70%) + Markets Panel with Physical vs All Filter (Right 30%) */}
+              <div className="flex flex-col xl:flex-row gap-6">
+                {/* Left: Selected Market Canvas */}
+                <div
+                  className={`xl:w-[70%] p-6 rounded-2xl border shadow-[0_4px_20px_rgba(0,0,0,0.04)] flex flex-col justify-between transition-colors duration-200 ${
+                    darkMode ? "bg-gray-800 border-gray-700" : "bg-white border-[#EAECEF]"
                   }`}
-                />
-              </div>
-            </div>
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
+                    <div className="flex flex-wrap items-center gap-3">
+                      <h2 className={`text-lg sm:text-xl font-bold ${darkMode ? "text-white" : "text-[#0D1D3A]"}`}>
+                        {selectedMarket ? `${selectedMarket.symbol} • ${selectedMarket.name}` : "Market"}
+                      </h2>
+                      <span className={`text-sm font-bold tabular-nums ${darkMode ? "text-gray-200" : "text-[#0D1D3A]"}`}>
+                        {formatMarketPrice(displayPrice, selectedMarket?.unit)}
+                      </span>
+                      <span
+                        className={`text-xs px-2.5 py-0.5 rounded-full font-bold tabular-nums ${
+                          displayDelta === null
+                            ? "bg-slate-100 text-slate-500 dark:bg-gray-700 dark:text-gray-300"
+                            : isDeltaPositive
+                            ? "bg-emerald-100 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-400"
+                            : "bg-red-100 text-red-700 dark:bg-red-500/15 dark:text-red-400"
+                        }`}
+                      >
+                        {formatChangePct(displayDelta)}
+                      </span>
+                    </div>
 
-            {/* Shimmer Skeleton List matching Image 2 */}
-            <div className="space-y-3 flex-1">
-              {[0, 1, 2, 3].map((idx) => (
-                <div key={idx} className="h-[74px] w-full rounded-xl hso-skeleton" />
-              ))}
-            </div>
-          </motion.div>
-        </div>
+                    <div className="flex items-center gap-2">
+                      {ohlcv && ohlcv.points.length >= 2 && (
+                        <span
+                          className={`text-[11px] font-medium px-2.5 py-1 rounded-lg tabular-nums ${
+                            darkMode ? "bg-gray-700/70 text-gray-300" : "bg-slate-100 text-[#646E82]"
+                          }`}
+                        >
+                          {ohlcv.points[0].date} &rarr; {ohlcv.points[ohlcv.points.length - 1].date} &bull; {ohlcv.points.length} pts
+                        </span>
+                      )}
+                      <span
+                        className={`text-[11px] font-bold px-2.5 py-1 rounded-lg ${
+                          sourceStatus === "LIVE"
+                            ? "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400"
+                            : sourceStatus === "STALE"
+                            ? "bg-amber-500/10 text-amber-600 dark:text-amber-300"
+                            : "bg-red-500/10 text-red-600 dark:text-red-400"
+                        }`}
+                      >
+                        FuelTrack Price &bull; {sourceStatus}
+                      </span>
+                    </div>
+                  </div>
+
+                  {/* Period Stats Strip (Period High / Period Low / Period Return) */}
+                  <div className="grid grid-cols-3 gap-3 mb-4">
+                    {ohlcvLoading ? (
+                      [0, 1, 2].map((i) => <div key={i} className="h-12 rounded-xl hso-skeleton" />)
+                    ) : (
+                      <>
+                        <div
+                          className={`px-3.5 py-2 rounded-xl border ${
+                            darkMode ? "bg-gray-900/40 border-gray-700" : "bg-slate-50/80 border-[#EAECEF]"
+                          }`}
+                        >
+                          <div className={`text-[10px] font-semibold uppercase ${darkMode ? "text-gray-400" : "text-[#646E82]"}`}>
+                            Period High ({timeframe})
+                          </div>
+                          <div className={`text-sm font-bold tabular-nums ${darkMode ? "text-white" : "text-[#0D1D3A]"}`}>
+                            {periodStats ? formatMarketPrice(periodStats.periodHigh, selectedMarket?.unit) : "—"}
+                          </div>
+                        </div>
+                        <div
+                          className={`px-3.5 py-2 rounded-xl border ${
+                            darkMode ? "bg-gray-900/40 border-gray-700" : "bg-slate-50/80 border-[#EAECEF]"
+                          }`}
+                        >
+                          <div className={`text-[10px] font-semibold uppercase ${darkMode ? "text-gray-400" : "text-[#646E82]"}`}>
+                            Period Low ({timeframe})
+                          </div>
+                          <div className={`text-sm font-bold tabular-nums ${darkMode ? "text-white" : "text-[#0D1D3A]"}`}>
+                            {periodStats ? formatMarketPrice(periodStats.periodLow, selectedMarket?.unit) : "—"}
+                          </div>
+                        </div>
+                        <div
+                          className={`px-3.5 py-2 rounded-xl border ${
+                            darkMode ? "bg-gray-900/40 border-gray-700" : "bg-slate-50/80 border-[#EAECEF]"
+                          }`}
+                        >
+                          <div className={`text-[10px] font-semibold uppercase ${darkMode ? "text-gray-400" : "text-[#646E82]"}`}>
+                            Retorno ({timeframe})
+                          </div>
+                          <div
+                            className={`text-sm font-bold tabular-nums ${
+                              !periodStats || periodStats.periodReturn === null
+                                ? "text-gray-400"
+                                : periodStats.periodReturn >= 0
+                                ? "text-emerald-600 dark:text-emerald-400"
+                                : "text-red-600 dark:text-red-400"
+                            }`}
+                          >
+                            {formatChangePct(periodStats?.periodReturn)}
+                          </div>
+                        </div>
+                      </>
+                    )}
+                  </div>
+
+                  <InteractivePriceChart
+                    symbol={activeSymbol}
+                    points={ohlcv?.points || []}
+                    loading={ohlcvLoading}
+                    height={295}
+                    unit={selectedMarket?.unit || "USD/bbl"}
+                    accentPositive={isDeltaPositive}
+                  />
+
+                  {selectedMarket && (
+                    <div
+                      className={`mt-4 pt-3 border-t flex flex-wrap items-center justify-between gap-3 text-[11px] ${
+                        darkMode ? "border-gray-700 text-gray-400" : "border-[#EAECEF] text-[#646E82]"
+                      }`}
+                    >
+                      <div className="flex flex-wrap items-center gap-3">
+                        <span>
+                          <strong>Fuente:</strong> {selectedMarket.source}
+                        </span>
+                        <span>
+                          <strong>Categoría:</strong> {selectedMarket.category}
+                        </span>
+                        {selectedMarket.basin_hub && (
+                          <span>
+                            <strong>Hub:</strong> {selectedMarket.basin_hub}
+                          </span>
+                        )}
+                        {selectedMarket.api_gravity !== null && (
+                          <span className="tabular-nums">
+                            <strong>°API:</strong> {selectedMarket.api_gravity}
+                          </span>
+                        )}
+                        {selectedMarket.sulfur_pct !== null && (
+                          <span className="tabular-nums">
+                            <strong>%S:</strong> {selectedMarket.sulfur_pct}
+                          </span>
+                        )}
+                      </div>
+                      <div className="inline-flex items-center gap-1.5 font-mono">
+                        <ShieldCheck className="w-3.5 h-3.5 text-emerald-500" />
+                        <span>SHA-256: {selectedMarket.integrity_hash.slice(0, 12)}…</span>
+                      </div>
+                    </div>
+                  )}
+                </div>
+
+                {/* Right: Markets List with Physical vs All Scope Filter */}
+                <div
+                  className={`xl:w-[30%] p-6 rounded-2xl border shadow-[0_4px_20px_rgba(0,0,0,0.04)] flex flex-col transition-colors duration-200 ${
+                    darkMode ? "bg-gray-800 border-gray-700" : "bg-white border-[#EAECEF]"
+                  }`}
+                >
+                  <div className="flex flex-col gap-3 mb-4">
+                    <div className="flex items-center justify-between gap-2">
+                      <h2 className={`text-lg font-semibold ${darkMode ? "text-gray-100" : "text-[#0D1D3A]"}`}>
+                        Markets
+                      </h2>
+                      <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-md bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 tabular-nums">
+                        {overview?.counts.filtered ?? 0} Activos
+                      </span>
+                    </div>
+
+                    {/* Scope Switch: Físicos (Physical Shipments) vs Todos (All Markets) */}
+                    <div
+                      className={`grid grid-cols-2 p-1 rounded-xl border ${
+                        darkMode ? "bg-gray-900 border-gray-700" : "bg-slate-100 border-slate-200"
+                      }`}
+                    >
+                      {(
+                        [
+                          {
+                            key: "physical" as MarketScope,
+                            label: `Físicos (${overview?.counts.physical ?? "—"})`,
+                          },
+                          {
+                            key: "all" as MarketScope,
+                            label: `Todos (${overview?.counts.all ?? "—"})`,
+                          },
+                        ]
+                      ).map((tab) => {
+                        const active = scope === tab.key;
+                        return (
+                          <button
+                            key={tab.key}
+                            type="button"
+                            onClick={() => {
+                              setScope(tab.key);
+                              setSelectedCategory("All");
+                            }}
+                            className={`relative py-1.5 px-2 text-xs font-bold rounded-lg transition-colors cursor-pointer ${
+                              active
+                                ? "text-white"
+                                : darkMode
+                                ? "text-gray-300 hover:text-white"
+                                : "text-[#646E82] hover:text-[#0D1D3A]"
+                            }`}
+                          >
+                            {active && (
+                              <motion.span
+                                layoutId="home-scope-pill"
+                                transition={{ type: "spring", stiffness: 420, damping: 32 }}
+                                className="absolute inset-0 rounded-lg bg-[#0D1D3A] dark:bg-red-600"
+                              />
+                            )}
+                            <span className="relative z-10 tabular-nums">{tab.label}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+
+                    {/* Category Filter Chips */}
+                    <div className="flex flex-wrap gap-1.5">
+                      {categories.slice(0, 7).map((cat) => {
+                        const active = selectedCategory === cat;
+                        return (
+                          <button
+                            key={cat}
+                            type="button"
+                            onClick={() => setSelectedCategory(cat)}
+                            className={`relative text-[11px] px-2.5 py-1 font-semibold rounded-md transition-colors cursor-pointer ${
+                              active
+                                ? "text-white"
+                                : darkMode
+                                ? "bg-gray-700 text-gray-300 hover:bg-gray-600"
+                                : "bg-gray-100 text-gray-600 hover:bg-gray-200"
+                            }`}
+                          >
+                            {active && (
+                              <motion.span
+                                layoutId="home-cat-pill"
+                                transition={{ type: "spring", stiffness: 420, damping: 32 }}
+                                className="absolute inset-0 rounded-md bg-red-600"
+                              />
+                            )}
+                            <span className="relative z-10">{cat}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+
+                    {/* Search Input */}
+                    <div className="relative">
+                      <Search className="w-3.5 h-3.5 text-gray-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                      <input
+                        type="text"
+                        value={streamSearch}
+                        onChange={(e) => setStreamSearch(e.target.value)}
+                        placeholder="Search markets (WTI, Brent, FT-*)..."
+                        className={`w-full pl-8 pr-3 py-2 text-xs rounded-lg border focus:outline-none focus:ring-2 focus:ring-red-500/40 ${
+                          darkMode
+                            ? "bg-gray-700 border-gray-600 text-gray-100 placeholder:text-gray-400"
+                            : "bg-gray-50 border-gray-200 text-gray-800 placeholder:text-gray-400"
+                        }`}
+                      />
+                    </div>
+                  </div>
+
+                  {/* Live Scrollable Market List */}
+                  {overviewLoading && !overview?.items.length ? (
+                    <div className="space-y-3 flex-1">
+                      {[0, 1, 2, 3].map((idx) => (
+                        <div key={idx} className="h-[68px] w-full rounded-xl hso-skeleton" />
+                      ))}
+                    </div>
+                  ) : !overview?.items.length ? (
+                    <div
+                      className={`flex-1 min-h-[220px] rounded-xl border border-dashed flex items-center justify-center p-4 text-center text-xs ${
+                        darkMode ? "border-gray-700 text-gray-400" : "border-slate-200 text-[#646E82]"
+                      }`}
+                    >
+                      {sourceStatus === "SOURCE_UNAVAILABLE"
+                        ? "FuelTrack no disponible en este momento."
+                        : "Sin activos coincidentes para este filtro."}
+                    </div>
+                  ) : (
+                    <div className="space-y-2 max-h-[380px] overflow-y-auto pr-1 pagination-thin-scroll">
+                      {overview.items.map((item) => {
+                        const isSel = selectedMarket?.symbol === item.symbol;
+                        const chg = item.change_pct;
+                        const hasChg = chg !== null && chg !== undefined;
+                        const pos = (chg ?? 0) >= 0;
+                        return (
+                          <button
+                            key={item.symbol}
+                            type="button"
+                            onClick={() => setSelectedMarket(item)}
+                            className={`w-full text-left p-3 rounded-xl border transition-all flex items-center justify-between gap-3 cursor-pointer ${
+                              isSel
+                                ? darkMode
+                                  ? "bg-red-900/25 border-red-500/60"
+                                  : "bg-red-50/70 border-red-300"
+                                : darkMode
+                                ? "bg-gray-900/40 border-gray-700/80 hover:border-gray-600"
+                                : "bg-slate-50/70 border-[#EAECEF] hover:bg-white hover:border-slate-300"
+                            }`}
+                          >
+                            <div className="min-w-0 flex-1">
+                              <div className="flex items-center gap-1.5">
+                                <span
+                                  className={`w-1.5 h-1.5 rounded-full shrink-0 ${
+                                    item.is_physical_eligible ? "bg-emerald-500" : "bg-slate-400"
+                                  }`}
+                                  title={item.is_physical_eligible ? "Físico Elegible" : "Referencia"}
+                                />
+                                <span className="text-[11px] font-mono font-bold text-red-600 dark:text-red-400 truncate">
+                                  {item.symbol}
+                                </span>
+                              </div>
+                              <p
+                                className={`text-xs font-semibold truncate mt-0.5 ${
+                                  darkMode ? "text-gray-100" : "text-[#0D1D3A]"
+                                }`}
+                              >
+                                {item.name}
+                              </p>
+                            </div>
+
+                            <div className="text-right shrink-0">
+                              <div className={`text-xs font-bold tabular-nums ${darkMode ? "text-white" : "text-[#0D1D3A]"}`}>
+                                {formatMarketPrice(item.price, item.unit)}
+                              </div>
+                              <div
+                                className={`text-[10px] font-bold tabular-nums ${
+                                  !hasChg
+                                    ? "text-slate-400"
+                                    : pos
+                                    ? "text-emerald-600 dark:text-emerald-400"
+                                    : "text-red-600 dark:text-red-400"
+                                }`}
+                              >
+                                {formatChangePct(chg)}
+                              </div>
+                            </div>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              </div>
+            </motion.div>
+          )}
+        </AnimatePresence>
       </div>
 
       {/* Inline KYC Status Modal */}

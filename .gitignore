@@ -15,10 +15,11 @@ dist/
 build/
 .pytest_cache/
 
-# Bases de datos locales
+# Bases de datos locales y paquetes de contexto
 *.db
 *.sqlite
 *.sqlite3
+*.zip
 
 # Logs y temporales
 *.log

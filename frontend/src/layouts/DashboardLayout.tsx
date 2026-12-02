@@ -8,6 +8,7 @@ import {
   ChevronDown,
   ChevronsLeft,
   ChevronsRight,
+  DollarSign,
   Droplets,
   FileText,
   GitBranch,
@@ -28,6 +29,7 @@ import { useLanguage } from "../context/LanguageContext";
 export type DashboardSectionKey =
   | "Home"
   | "News"
+  | "Market Price"
   | "Oil & Gas Physical"
   | "Due Diligence"
   | "Certificate of Analysis"
@@ -56,6 +58,7 @@ const SIDEBAR_GROUPS: SidebarGroup[] = [
     items: [
       { key: "Home", label: "Home", Icon: Home },
       { key: "News", label: "News", Icon: FileText },
+      { key: "Market Price", label: "Market Price", Icon: DollarSign },
     ],
   },
   {
