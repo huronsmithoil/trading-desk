@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useState } from "react";
+import React, { createContext, useContext, useEffect, useState } from "react";
 import { Language, translations } from "../i18n/translations";
 
 interface LanguageContextValue {
@@ -18,8 +18,18 @@ export const LanguageProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     } catch {
       // Ignore storage errors
     }
+    if (typeof navigator !== "undefined") {
+      const browserLang = String(navigator.language || "").toLowerCase();
+      if (browserLang.startsWith("en")) return "en";
+    }
     return "es";
   });
+
+  useEffect(() => {
+    if (typeof document !== "undefined") {
+      document.documentElement.lang = lang;
+    }
+  }, [lang]);
 
   const setLang = (next: Language) => {
     setLangState(next);

@@ -98,6 +98,112 @@ def test_stale_fallback_and_cold_source_unavailable() -> None:
                 200,
                 json={"data": [{"ticker": "BZ=F", "name": "Brent Crude", "price": 75.1, "category": "Crude Oil", "source": "Yahoo", "unit": "USD/bbl"}]},
             )
+        if path.endswith("/logistics/quote"):
+            return httpx.Response(
+                200,
+                json={
+                    "status": "success",
+                    "quote_hash_sha256": "a" * 64,
+                    "origin_refinery": {"name": "Primary Origin Hub: Cushing Hub, OK"},
+                    "logistics": {
+                        "transport_mode": "MARITIME",
+                        "route_distance_miles": 412.5,
+                        "transit_time_estimated": "2.4 días marítimos",
+                        "regulatory_basis": "Indexado a tarifa EIA Diésel Vivo & DTN",
+                    },
+                    "cost_breakdown_per_barrel": {
+                        "freight_tariff": 3.50,
+                        "eia_fuel_surcharge": 0.25,
+                        "terminal_handling_fee": 0.30,
+                        "transit_shrinkage_loss": 0.10,
+                        "total_regional_taxes_bbl": 0.80,
+                    },
+                },
+            )
+        if path.endswith("/incoterms/metadata"):
+            return httpx.Response(
+                200,
+                json={
+                    "status": "success",
+                    "nodes_list": [
+                        {"id": "HOUSTON_USGC", "name": "Houston Ship Channel (PADD 3)", "country": "United States", "region": "North America", "lat": 29.74, "lon": -95.28, "wharfage_usd_bbl": 0.25},
+                        {"id": "ROTTERDAM_ARA", "name": "Port of Rotterdam", "country": "Netherlands", "region": "Europe", "lat": 51.92, "lon": 4.47, "wharfage_usd_bbl": 0.35},
+                    ],
+                },
+            )
+        if path.endswith("/logistics/product-origins"):
+            return httpx.Response(
+                200,
+                json={
+                    "status": "success",
+                    "available_origins": [
+                        {"id": "CUSHING_OK", "name": "Enterprise Cushing Tankage", "state": "Oklahoma", "facility_type": "FCA Pipeline Hub", "operator": "Enterprise Products", "fob_diff_usd_bbl": 0.0},
+                        {"id": "HOUSTON_MEH", "name": "Magellan East Houston MEH", "state": "Texas", "facility_type": "FOB Marine Terminal", "operator": "Magellan / ONEOK", "fob_diff_usd_bbl": 1.15},
+                    ],
+                },
+            )
+        if path.endswith("/incoterms/quote"):
+            return httpx.Response(
+                200,
+                json={
+                    "status": "OK",
+                    "quote": {
+                        "quote_id": "QT-FT-001",
+                        "timestamp": "2026-12-03T16:50:00Z",
+                        "commodity_id": "FT-CRU-WTI-CUSH",
+                        "commodity_name": "WTI Cushing",
+                        "commodity_category": "Crude Oil",
+                        "platts_code": "PCAAT00",
+                        "platts_benchmark": 86.0,
+                        "incoterm": "CIF",
+                        "zone_id": "ROTTERDAM_ARA",
+                        "zone_name": "Rotterdam, Netherlands",
+                        "zone_country": "Netherlands",
+                        "audit_sha256": "b" * 64,
+                        "breakdown": {
+                            "benchmark_base_usd_bbl": 87.03,
+                            "origin_diff_usd_bbl": 1.15,
+                            "pipeline_gathering_usd_bbl": 0.45,
+                            "wharfage_handling_usd_bbl": 0.25,
+                            "freight_transport_usd_bbl": 3.40,
+                            "fuel_surcharge_usd_bbl": 0.22,
+                            "destination_terminal_usd_bbl": 0.30,
+                            "cargo_insurance_usd_bbl": 0.16,
+                            "transit_shrinkage_usd_bbl": 0.17,
+                            "final_delivered_total_inc_tax_bbl": 93.13,
+                            "total_usd_bbl": 93.13,
+                        },
+                        "prices": {"usd_bbl": 93.13, "usd_mt": 682.64, "usd_gal": 2.2174, "usd_liter": 0.5858},
+                        "destination_valuation": {
+                            "origin": {"lat": 35.98, "lon": -96.76},
+                            "destination": {"resolved_name": "Rotterdam, Netherlands", "country": "Netherlands", "lat": 51.92, "lon": 4.47},
+                            "logistics": {"transport_mode": "ocean_tanker", "route_distance_miles": 4980.0, "transit_time_estimated": "14 días", "regulatory_basis": "Tarifa EIA & Platts Maritime"},
+                        },
+                    },
+                },
+            )
+        if path.endswith("/incoterms/assay-datasheet"):
+            return httpx.Response(
+                200,
+                json={
+                    "status": "OK",
+                    "datasheet": {
+                        "commodity_id": "FT-CRU-WTI-CUSH",
+                        "commodity_name": "WTI Cushing",
+                        "batch_number": "BATCH-WTI-2026",
+                        "refinery_or_terminal": "Cushing Hub",
+                        "operating_company": "FuelTrack Terminal",
+                        "laboratory": "FuelTrack Lab Services",
+                        "sample_date": "2026-12-03",
+                        "bulletin_title": "Assay Oficial",
+                        "assay_sha256": "c" * 64,
+                        "astm_standards": [{"property": "API Gravity", "method": "ASTM D4052", "specification": "38-42", "result": "39.6", "status": "CONFORME"}],
+                        "distillation_cuts": [{"fraction": "Naphtha", "temp_range": "30-180°C", "yield_vol_pct": 28.5, "yield_wt_pct": 24.2}],
+                    },
+                },
+            )
+        if path.endswith("/incoterms/assay-pdf"):
+            return httpx.Response(200, content=b"%PDF-1.4\n%Mock Official FuelTrack Assay PDF\n%%EOF", headers={"content-type": "application/pdf"})
         return httpx.Response(404, json={})
 
     client = _make_mock_client(handler)
@@ -212,6 +318,110 @@ def test_physical_vs_all_filtering_ohlcv_news_and_secret_safety() -> None:
                             "published_at": "2026-12-01T09:00:00Z",
                         },
                     ]
+                },
+            )
+        if path.endswith("/logistics/quote"):
+            return httpx.Response(
+                200,
+                json={
+                    "status": "success",
+                    "quote_hash_sha256": "a" * 64,
+                    "origin_refinery": {"name": "Primary Origin Hub: Cushing Hub, OK"},
+                    "logistics": {
+                        "transport_mode": "MARITIME",
+                        "route_distance_miles": 412.5,
+                        "transit_time_estimated": "2.4 días marítimos",
+                        "regulatory_basis": "Indexado a tarifa EIA Diésel Vivo & DTN",
+                    },
+                    "cost_breakdown_per_barrel": {
+                        "freight_tariff": 3.50,
+                        "eia_fuel_surcharge": 0.25,
+                        "terminal_handling_fee": 0.30,
+                        "transit_shrinkage_loss": 0.10,
+                        "total_regional_taxes_bbl": 0.80,
+                    },
+                },
+            )
+        if path.endswith("/incoterms/metadata"):
+            return httpx.Response(
+                200,
+                json={
+                    "status": "success",
+                    "nodes_list": [
+                        {"id": "HOUSTON_USGC", "name": "Houston Ship Channel (PADD 3)", "country": "United States", "region": "North America", "lat": 29.74, "lon": -95.28, "wharfage_usd_bbl": 0.25},
+                        {"id": "ROTTERDAM_ARA", "name": "Port of Rotterdam", "country": "Netherlands", "region": "Europe", "lat": 51.92, "lon": 4.47, "wharfage_usd_bbl": 0.35},
+                    ],
+                },
+            )
+        if path.endswith("/logistics/product-origins"):
+            return httpx.Response(
+                200,
+                json={
+                    "status": "success",
+                    "available_origins": [
+                        {"id": "CUSHING_OK", "name": "Enterprise Cushing Tankage", "state": "Oklahoma", "facility_type": "FCA Pipeline Hub", "operator": "Enterprise Products", "fob_diff_usd_bbl": 0.0},
+                        {"id": "HOUSTON_MEH", "name": "Magellan East Houston MEH", "state": "Texas", "facility_type": "FOB Marine Terminal", "operator": "Magellan / ONEOK", "fob_diff_usd_bbl": 1.15},
+                    ],
+                },
+            )
+        if path.endswith("/incoterms/quote"):
+            return httpx.Response(
+                200,
+                json={
+                    "status": "OK",
+                    "quote": {
+                        "quote_id": "QT-FT-001",
+                        "timestamp": "2026-12-03T16:50:00Z",
+                        "commodity_id": "FT-CRU-WTI-CUSH",
+                        "commodity_name": "WTI Cushing",
+                        "commodity_category": "Crude Oil",
+                        "platts_code": "PCAAT00",
+                        "platts_benchmark": 86.0,
+                        "incoterm": "CIF",
+                        "zone_id": "ROTTERDAM_ARA",
+                        "zone_name": "Rotterdam, Netherlands",
+                        "zone_country": "Netherlands",
+                        "audit_sha256": "b" * 64,
+                        "breakdown": {
+                            "benchmark_base_usd_bbl": 87.03,
+                            "origin_diff_usd_bbl": 1.15,
+                            "pipeline_gathering_usd_bbl": 0.45,
+                            "wharfage_handling_usd_bbl": 0.25,
+                            "freight_transport_usd_bbl": 3.40,
+                            "fuel_surcharge_usd_bbl": 0.22,
+                            "destination_terminal_usd_bbl": 0.30,
+                            "cargo_insurance_usd_bbl": 0.16,
+                            "transit_shrinkage_usd_bbl": 0.17,
+                            "final_delivered_total_inc_tax_bbl": 93.13,
+                            "total_usd_bbl": 93.13,
+                        },
+                        "prices": {"usd_bbl": 93.13, "usd_mt": 682.64, "usd_gal": 2.2174, "usd_liter": 0.5858},
+                        "destination_valuation": {
+                            "origin": {"lat": 35.98, "lon": -96.76},
+                            "destination": {"resolved_name": "Rotterdam, Netherlands", "country": "Netherlands", "lat": 51.92, "lon": 4.47},
+                            "logistics": {"transport_mode": "ocean_tanker", "route_distance_miles": 4980.0, "transit_time_estimated": "14 días", "regulatory_basis": "Tarifa EIA & Platts Maritime"},
+                        },
+                    },
+                },
+            )
+        if path.endswith("/incoterms/assay-datasheet"):
+            return httpx.Response(
+                200,
+                json={
+                    "status": "OK",
+                    "datasheet": {
+                        "commodity_id": "FT-CRU-WTI-CUSH",
+                        "commodity_name": "WTI Cushing",
+                        "batch_number": "BATCH-WTI-2026",
+                        "refinery_or_terminal": "Cushing Hub",
+                        "operating_company": "FuelTrack Terminal",
+                        "laboratory": "FuelTrack Lab Services",
+                        "sample_date": "2026-12-03",
+                        "bulletin_title": "Assay Oficial",
+                        "assay_sha256": "c" * 64,
+                        "astm_standards": [{"property": "API Gravity", "method": "ASTM D4052", "specification": "38-42", "result": "39.6", "status": "CONFORME"}],
+                        "distillation_cuts": [{"fraction": "Naphtha", "temp_range": "30-180°C", "yield_vol_pct": 28.5, "yield_wt_pct": 24.2}],
+                    },
                 },
             )
         return httpx.Response(404, json={})
@@ -426,6 +636,865 @@ def test_sovereign_156_pure_fueltrack_standard_no_eia_fred() -> None:
             ng_data = r_ng_hist.json()
             assert ng_data["latest_price"] == 3.67
             assert "DHHNGSP" not in str(ng_data)
+    finally:
+        reset_fueltrack_client(None)
+        reset_rate_limits()
+
+
+def test_unit_conversion_prevents_gal_vs_bbl_variation_outliers() -> None:
+    reset_rate_limits()
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        path = request.url.path
+        if path.endswith("/logistics/physical-orders/sovereign-156"):
+            return httpx.Response(
+                200,
+                json={
+                    "data": [
+                        {
+                            "ft_code": "FT-BIO-DEF-US",
+                            "clean_name": "Commercial Bulk Diesel Exhaust Fluid (DEF ISO 22241)",
+                            "fueltrack_price": 73.26,
+                            "fueltrack_price_native": 1.7505,
+                            "native_unit": "USD/gal",
+                            "unit": "USD/bbl",
+                        }
+                    ]
+                },
+            )
+        if path.endswith("/public/prices"):
+            return httpx.Response(
+                200,
+                json={
+                    "data": [
+                        {"ticker": "DCOILWTICO", "price": 87.77, "change_pct": 1.57, "unit": "USD/bbl"},
+                    ]
+                },
+            )
+        if path.endswith("/public/prices/history"):
+            return httpx.Response(
+                200,
+                json={
+                    "items": [
+                        {"publication_date": "2026-12-01", "price_value": 86.41},
+                        {"publication_date": "2026-12-02", "price_value": 87.77},
+                    ]
+                },
+            )
+        if path.endswith("/logistics/quote"):
+            return httpx.Response(
+                200,
+                json={
+                    "status": "success",
+                    "quote_hash_sha256": "a" * 64,
+                    "origin_refinery": {"name": "Primary Origin Hub: Cushing Hub, OK"},
+                    "logistics": {
+                        "transport_mode": "MARITIME",
+                        "route_distance_miles": 412.5,
+                        "transit_time_estimated": "2.4 días marítimos",
+                        "regulatory_basis": "Indexado a tarifa EIA Diésel Vivo & DTN",
+                    },
+                    "cost_breakdown_per_barrel": {
+                        "freight_tariff": 3.50,
+                        "eia_fuel_surcharge": 0.25,
+                        "terminal_handling_fee": 0.30,
+                        "transit_shrinkage_loss": 0.10,
+                        "total_regional_taxes_bbl": 0.80,
+                    },
+                },
+            )
+        if path.endswith("/incoterms/metadata"):
+            return httpx.Response(
+                200,
+                json={
+                    "status": "success",
+                    "nodes_list": [
+                        {"id": "HOUSTON_USGC", "name": "Houston Ship Channel (PADD 3)", "country": "United States", "region": "North America", "lat": 29.74, "lon": -95.28, "wharfage_usd_bbl": 0.25},
+                        {"id": "ROTTERDAM_ARA", "name": "Port of Rotterdam", "country": "Netherlands", "region": "Europe", "lat": 51.92, "lon": 4.47, "wharfage_usd_bbl": 0.35},
+                    ],
+                },
+            )
+        if path.endswith("/logistics/product-origins"):
+            return httpx.Response(
+                200,
+                json={
+                    "status": "success",
+                    "available_origins": [
+                        {"id": "CUSHING_OK", "name": "Enterprise Cushing Tankage", "state": "Oklahoma", "facility_type": "FCA Pipeline Hub", "operator": "Enterprise Products", "fob_diff_usd_bbl": 0.0},
+                        {"id": "HOUSTON_MEH", "name": "Magellan East Houston MEH", "state": "Texas", "facility_type": "FOB Marine Terminal", "operator": "Magellan / ONEOK", "fob_diff_usd_bbl": 1.15},
+                    ],
+                },
+            )
+        if path.endswith("/incoterms/quote"):
+            return httpx.Response(
+                200,
+                json={
+                    "status": "OK",
+                    "quote": {
+                        "quote_id": "QT-FT-001",
+                        "timestamp": "2026-12-03T16:50:00Z",
+                        "commodity_id": "FT-CRU-WTI-CUSH",
+                        "commodity_name": "WTI Cushing",
+                        "commodity_category": "Crude Oil",
+                        "platts_code": "PCAAT00",
+                        "platts_benchmark": 86.0,
+                        "incoterm": "CIF",
+                        "zone_id": "ROTTERDAM_ARA",
+                        "zone_name": "Rotterdam, Netherlands",
+                        "zone_country": "Netherlands",
+                        "audit_sha256": "b" * 64,
+                        "breakdown": {
+                            "benchmark_base_usd_bbl": 87.03,
+                            "origin_diff_usd_bbl": 1.15,
+                            "pipeline_gathering_usd_bbl": 0.45,
+                            "wharfage_handling_usd_bbl": 0.25,
+                            "freight_transport_usd_bbl": 3.40,
+                            "fuel_surcharge_usd_bbl": 0.22,
+                            "destination_terminal_usd_bbl": 0.30,
+                            "cargo_insurance_usd_bbl": 0.16,
+                            "transit_shrinkage_usd_bbl": 0.17,
+                            "final_delivered_total_inc_tax_bbl": 93.13,
+                            "total_usd_bbl": 93.13,
+                        },
+                        "prices": {"usd_bbl": 93.13, "usd_mt": 682.64, "usd_gal": 2.2174, "usd_liter": 0.5858},
+                        "destination_valuation": {
+                            "origin": {"lat": 35.98, "lon": -96.76},
+                            "destination": {"resolved_name": "Rotterdam, Netherlands", "country": "Netherlands", "lat": 51.92, "lon": 4.47},
+                            "logistics": {"transport_mode": "ocean_tanker", "route_distance_miles": 4980.0, "transit_time_estimated": "14 días", "regulatory_basis": "Tarifa EIA & Platts Maritime"},
+                        },
+                    },
+                },
+            )
+        if path.endswith("/incoterms/assay-datasheet"):
+            return httpx.Response(
+                200,
+                json={
+                    "status": "OK",
+                    "datasheet": {
+                        "commodity_id": "FT-CRU-WTI-CUSH",
+                        "commodity_name": "WTI Cushing",
+                        "batch_number": "BATCH-WTI-2026",
+                        "refinery_or_terminal": "Cushing Hub",
+                        "operating_company": "FuelTrack Terminal",
+                        "laboratory": "FuelTrack Lab Services",
+                        "sample_date": "2026-12-03",
+                        "bulletin_title": "Assay Oficial",
+                        "assay_sha256": "c" * 64,
+                        "astm_standards": [{"property": "API Gravity", "method": "ASTM D4052", "specification": "38-42", "result": "39.6", "status": "CONFORME"}],
+                        "distillation_cuts": [{"fraction": "Naphtha", "temp_range": "30-180°C", "yield_vol_pct": 28.5, "yield_wt_pct": 24.2}],
+                    },
+                },
+            )
+        if path.endswith("/incoterms/assay-pdf"):
+            return httpx.Response(200, content=b"%PDF-1.4\n%Mock Official FuelTrack Assay PDF\n%%EOF", headers={"content-type": "application/pdf"})
+        return httpx.Response(404, json={})
+
+    client = _make_mock_client(handler)
+    reset_fueltrack_client(client)
+    try:
+        app = create_app()
+        with TestClient(app) as tc:
+            snap = tc.get("/api/markets/overview?scope=all").json()
+            item = next(x for x in snap["items"] if x["symbol"] == "FT-BIO-DEF-US")
+            assert item["unit"] == "USD/gal"
+            assert item["change_pct"] is not None
+            assert 1.0 < item["change_pct"] < 3.0
+
+            ohlcv = tc.get("/api/markets/ohlcv?symbol=FT-BIO-DEF-US&timeframe=1M").json()
+            assert ohlcv["latest_price"] == 1.7505
+            assert ohlcv["points"][0]["close"] > 1.5
+            assert ohlcv["points"][0]["close"] < 2.0
+    finally:
+        reset_fueltrack_client(None)
+        reset_rate_limits()
+
+
+def test_ohlcv_aligns_exactly_with_snapshot_when_history_lags() -> None:
+    reset_rate_limits()
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        path = request.url.path
+        if path.endswith("/logistics/physical-orders/sovereign-156"):
+            return httpx.Response(
+                200,
+                json={
+                    "data": [
+                        {
+                            "ft_code": "FT-CRU-BRENT-NS",
+                            "clean_name": "Dated North Sea Light Sweet - Sullom Voe",
+                            "fueltrack_price_native": 93.35,
+                            "native_unit": "USD/bbl",
+                        }
+                    ]
+                },
+            )
+        if path.endswith("/public/prices"):
+            return httpx.Response(
+                200,
+                json={
+                    "data": [
+                        {"ticker": "DCOILBRENTEU", "price": 93.35, "change_pct": -1.52, "unit": "USD/bbl"},
+                    ]
+                },
+            )
+        if path.endswith("/public/prices/history"):
+            return httpx.Response(
+                200,
+                json={
+                    "items": [
+                        {"publication_date": "2026-11-30", "price_value": 104.20},
+                        {"publication_date": "2026-12-01", "price_value": 96.50},
+                        {"publication_date": "2026-12-02", "price_value": 95.71},
+                    ]
+                },
+            )
+        if path.endswith("/logistics/quote"):
+            return httpx.Response(
+                200,
+                json={
+                    "status": "success",
+                    "quote_hash_sha256": "a" * 64,
+                    "origin_refinery": {"name": "Primary Origin Hub: Cushing Hub, OK"},
+                    "logistics": {
+                        "transport_mode": "MARITIME",
+                        "route_distance_miles": 412.5,
+                        "transit_time_estimated": "2.4 días marítimos",
+                        "regulatory_basis": "Indexado a tarifa EIA Diésel Vivo & DTN",
+                    },
+                    "cost_breakdown_per_barrel": {
+                        "freight_tariff": 3.50,
+                        "eia_fuel_surcharge": 0.25,
+                        "terminal_handling_fee": 0.30,
+                        "transit_shrinkage_loss": 0.10,
+                        "total_regional_taxes_bbl": 0.80,
+                    },
+                },
+            )
+        if path.endswith("/incoterms/metadata"):
+            return httpx.Response(
+                200,
+                json={
+                    "status": "success",
+                    "nodes_list": [
+                        {"id": "HOUSTON_USGC", "name": "Houston Ship Channel (PADD 3)", "country": "United States", "region": "North America", "lat": 29.74, "lon": -95.28, "wharfage_usd_bbl": 0.25},
+                        {"id": "ROTTERDAM_ARA", "name": "Port of Rotterdam", "country": "Netherlands", "region": "Europe", "lat": 51.92, "lon": 4.47, "wharfage_usd_bbl": 0.35},
+                    ],
+                },
+            )
+        if path.endswith("/logistics/product-origins"):
+            return httpx.Response(
+                200,
+                json={
+                    "status": "success",
+                    "available_origins": [
+                        {"id": "CUSHING_OK", "name": "Enterprise Cushing Tankage", "state": "Oklahoma", "facility_type": "FCA Pipeline Hub", "operator": "Enterprise Products", "fob_diff_usd_bbl": 0.0},
+                        {"id": "HOUSTON_MEH", "name": "Magellan East Houston MEH", "state": "Texas", "facility_type": "FOB Marine Terminal", "operator": "Magellan / ONEOK", "fob_diff_usd_bbl": 1.15},
+                    ],
+                },
+            )
+        if path.endswith("/incoterms/quote"):
+            return httpx.Response(
+                200,
+                json={
+                    "status": "OK",
+                    "quote": {
+                        "quote_id": "QT-FT-001",
+                        "timestamp": "2026-12-03T16:50:00Z",
+                        "commodity_id": "FT-CRU-WTI-CUSH",
+                        "commodity_name": "WTI Cushing",
+                        "commodity_category": "Crude Oil",
+                        "platts_code": "PCAAT00",
+                        "platts_benchmark": 86.0,
+                        "incoterm": "CIF",
+                        "zone_id": "ROTTERDAM_ARA",
+                        "zone_name": "Rotterdam, Netherlands",
+                        "zone_country": "Netherlands",
+                        "audit_sha256": "b" * 64,
+                        "breakdown": {
+                            "benchmark_base_usd_bbl": 87.03,
+                            "origin_diff_usd_bbl": 1.15,
+                            "pipeline_gathering_usd_bbl": 0.45,
+                            "wharfage_handling_usd_bbl": 0.25,
+                            "freight_transport_usd_bbl": 3.40,
+                            "fuel_surcharge_usd_bbl": 0.22,
+                            "destination_terminal_usd_bbl": 0.30,
+                            "cargo_insurance_usd_bbl": 0.16,
+                            "transit_shrinkage_usd_bbl": 0.17,
+                            "final_delivered_total_inc_tax_bbl": 93.13,
+                            "total_usd_bbl": 93.13,
+                        },
+                        "prices": {"usd_bbl": 93.13, "usd_mt": 682.64, "usd_gal": 2.2174, "usd_liter": 0.5858},
+                        "destination_valuation": {
+                            "origin": {"lat": 35.98, "lon": -96.76},
+                            "destination": {"resolved_name": "Rotterdam, Netherlands", "country": "Netherlands", "lat": 51.92, "lon": 4.47},
+                            "logistics": {"transport_mode": "ocean_tanker", "route_distance_miles": 4980.0, "transit_time_estimated": "14 días", "regulatory_basis": "Tarifa EIA & Platts Maritime"},
+                        },
+                    },
+                },
+            )
+        if path.endswith("/incoterms/assay-datasheet"):
+            return httpx.Response(
+                200,
+                json={
+                    "status": "OK",
+                    "datasheet": {
+                        "commodity_id": "FT-CRU-WTI-CUSH",
+                        "commodity_name": "WTI Cushing",
+                        "batch_number": "BATCH-WTI-2026",
+                        "refinery_or_terminal": "Cushing Hub",
+                        "operating_company": "FuelTrack Terminal",
+                        "laboratory": "FuelTrack Lab Services",
+                        "sample_date": "2026-12-03",
+                        "bulletin_title": "Assay Oficial",
+                        "assay_sha256": "c" * 64,
+                        "astm_standards": [{"property": "API Gravity", "method": "ASTM D4052", "specification": "38-42", "result": "39.6", "status": "CONFORME"}],
+                        "distillation_cuts": [{"fraction": "Naphtha", "temp_range": "30-180°C", "yield_vol_pct": 28.5, "yield_wt_pct": 24.2}],
+                    },
+                },
+            )
+        if path.endswith("/incoterms/assay-pdf"):
+            return httpx.Response(200, content=b"%PDF-1.4\n%Mock Official FuelTrack Assay PDF\n%%EOF", headers={"content-type": "application/pdf"})
+        return httpx.Response(404, json={})
+
+    client = _make_mock_client(handler)
+    reset_fueltrack_client(client)
+    try:
+        app = create_app()
+        with TestClient(app) as tc:
+            snap = tc.get("/api/markets/overview?scope=physical").json()
+            brent = next(x for x in snap["items"] if x["symbol"] == "FT-CRU-BRENT-NS")
+            assert brent["price"] == 93.35
+            assert brent["change_pct"] == -1.52
+            assert brent["direction"] == "down"
+
+            ohlcv = tc.get("/api/markets/ohlcv?symbol=FT-CRU-BRENT-NS&timeframe=1M").json()
+            assert ohlcv["latest_price"] == 93.35
+            assert ohlcv["points"][-1]["close"] == 93.35
+    finally:
+        reset_fueltrack_client(None)
+        reset_rate_limits()
+
+
+def test_real_historical_candles_unified_200_and_quoting_engine() -> None:
+    reset_rate_limits()
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        path = request.url.path
+        if path.endswith("/logistics/physical-orders/sovereign-156"):
+            return httpx.Response(
+                200,
+                json={
+                    "data": [
+                        {
+                            "ft_code": "FT-CRU-WTI-CUSH",
+                            "clean_name": "West Texas Intermediate Crude - Cushing Hub",
+                            "fueltrack_price_native": 87.03,
+                            "native_unit": "USD/bbl",
+                        },
+                        {
+                            "ft_code": "FT-CRU-BRENT-NS",
+                            "clean_name": "Dated North Sea Light Sweet - Sullom Voe",
+                            "fueltrack_price_native": 91.50,
+                            "native_unit": "USD/bbl",
+                        },
+                        {
+                            "ft_code": "FT-GAS-RBOB-87-NYH",
+                            "clean_name": "Reformulated Gasoline RBOB 87 - NYH",
+                            "fueltrack_price_native": 2.45,
+                            "native_unit": "USD/gal",
+                        },
+                    ]
+                },
+            )
+        if path.endswith("/public/commodities"):
+            return httpx.Response(
+                200,
+                json={
+                    "data": [
+                        {"ticker": "GC=F", "name": "Oro Comex (CME)", "category": "Metals", "price": 3790.0, "change_pct": 1.12, "unit": "USD"},
+                        {"ticker": "VIRT-SPREAD-BRENT-WTI", "name": "Arbitraje Brent - WTI", "category": "Crude", "price": 4.47, "change_pct": -0.35, "unit": "USD"},
+                        {"ticker": "AAL", "name": "Corporate Equity Excluded", "category": "Industrials", "price": 12.50, "unit": "USD"},
+                    ]
+                },
+            )
+        if path.endswith("/public/prices"):
+            return httpx.Response(
+                200,
+                json={
+                    "data": [
+                        {"ticker": "DCOILWTICO", "price": 87.03, "change_pct": 1.15, "unit": "USD/bbl"},
+                        {"ticker": "DCOILBRENTEU", "price": 91.50, "change_pct": -0.80, "unit": "USD/bbl"},
+                        {"ticker": "GASREGNYH", "price": 2.45, "change_pct": -0.45, "unit": "USD/gal"},
+                    ]
+                },
+            )
+        if path.endswith("/public/prices/history"):
+            tk = request.url.params.get("ticker")
+            if tk == "DCOILBRENTEU":
+                return httpx.Response(
+                    200,
+                    json={
+                        "items": [
+                            {"publication_date": "2026-12-01", "price_value": 94.10, "price_low": 93.40, "price_high": 94.80},
+                            {"publication_date": "2026-12-02", "price_value": 92.20, "price_low": 91.50, "price_high": 93.10},
+                            {"publication_date": "2026-12-03", "price_value": 91.50, "price_low": 90.80, "price_high": 92.40},
+                        ]
+                    },
+                )
+            if tk == "GC=F":
+                return httpx.Response(
+                    200,
+                    json={
+                        "items": [
+                            {"publication_date": "2026-12-01", "price_value": 3627.7, "price_low": 3610.0, "price_high": 3704.0},
+                            {"publication_date": "2026-12-02", "price_value": 3679.5, "price_low": 3594.8, "price_high": 3706.0},
+                            {"publication_date": "2026-12-03", "price_value": 3790.0, "price_low": 3662.9, "price_high": 3803.4},
+                        ]
+                    },
+                )
+            return httpx.Response(
+                200,
+                json={
+                    "items": [
+                        {"publication_date": "2026-12-01", "price_value": 85.90, "price_low": 85.10, "price_high": 86.20},
+                        {"publication_date": "2026-12-02", "price_value": 86.40, "price_low": 85.80, "price_high": 86.90},
+                        {"publication_date": "2026-12-03", "price_value": 87.03, "price_low": 86.25, "price_high": 87.40},
+                    ]
+                },
+            )
+        if path.endswith("/logistics/quote"):
+            return httpx.Response(
+                200,
+                json={
+                    "status": "success",
+                    "quote_hash_sha256": "a" * 64,
+                    "origin_refinery": {"name": "Primary Origin Hub: Cushing Hub, OK"},
+                    "logistics": {
+                        "transport_mode": "MARITIME",
+                        "route_distance_miles": 412.5,
+                        "transit_time_estimated": "2.4 días marítimos",
+                        "regulatory_basis": "Indexado a tarifa EIA Diésel Vivo & DTN",
+                    },
+                    "cost_breakdown_per_barrel": {
+                        "freight_tariff": 3.50,
+                        "eia_fuel_surcharge": 0.25,
+                        "terminal_handling_fee": 0.30,
+                        "transit_shrinkage_loss": 0.10,
+                        "total_regional_taxes_bbl": 0.80,
+                    },
+                },
+            )
+        if path.endswith("/incoterms/metadata"):
+            return httpx.Response(
+                200,
+                json={
+                    "status": "success",
+                    "nodes_list": [
+                        {"id": "HOUSTON_USGC", "name": "Houston Ship Channel (PADD 3)", "country": "United States", "region": "North America", "lat": 29.74, "lon": -95.28, "wharfage_usd_bbl": 0.25},
+                        {"id": "ROTTERDAM_ARA", "name": "Port of Rotterdam", "country": "Netherlands", "region": "Europe", "lat": 51.92, "lon": 4.47, "wharfage_usd_bbl": 0.35},
+                    ],
+                },
+            )
+        if path.endswith("/logistics/product-origins"):
+            return httpx.Response(
+                200,
+                json={
+                    "status": "success",
+                    "available_origins": [
+                        {"id": "CUSHING_OK", "name": "Enterprise Cushing Tankage", "state": "Oklahoma", "facility_type": "FCA Pipeline Hub", "operator": "Enterprise Products", "fob_diff_usd_bbl": 0.0},
+                        {"id": "HOUSTON_MEH", "name": "Magellan East Houston MEH", "state": "Texas", "facility_type": "FOB Marine Terminal", "operator": "Magellan / ONEOK", "fob_diff_usd_bbl": 1.15},
+                    ],
+                },
+            )
+        if path.endswith("/incoterms/quote"):
+            return httpx.Response(
+                200,
+                json={
+                    "status": "OK",
+                    "quote": {
+                        "quote_id": "QT-FT-001",
+                        "timestamp": "2026-12-03T16:50:00Z",
+                        "commodity_id": "FT-CRU-WTI-CUSH",
+                        "commodity_name": "WTI Cushing",
+                        "commodity_category": "Crude Oil",
+                        "platts_code": "PCAAT00",
+                        "platts_benchmark": 86.0,
+                        "incoterm": "CIF",
+                        "zone_id": "ROTTERDAM_ARA",
+                        "zone_name": "Rotterdam, Netherlands",
+                        "zone_country": "Netherlands",
+                        "audit_sha256": "b" * 64,
+                        "breakdown": {
+                            "benchmark_base_usd_bbl": 87.03,
+                            "origin_diff_usd_bbl": 1.15,
+                            "pipeline_gathering_usd_bbl": 0.45,
+                            "wharfage_handling_usd_bbl": 0.25,
+                            "freight_transport_usd_bbl": 3.40,
+                            "fuel_surcharge_usd_bbl": 0.22,
+                            "destination_terminal_usd_bbl": 0.30,
+                            "cargo_insurance_usd_bbl": 0.16,
+                            "transit_shrinkage_usd_bbl": 0.17,
+                            "final_delivered_total_inc_tax_bbl": 93.13,
+                            "total_usd_bbl": 93.13,
+                        },
+                        "prices": {"usd_bbl": 93.13, "usd_mt": 682.64, "usd_gal": 2.2174, "usd_liter": 0.5858},
+                        "destination_valuation": {
+                            "origin": {"lat": 35.98, "lon": -96.76},
+                            "destination": {"resolved_name": "Rotterdam, Netherlands", "country": "Netherlands", "lat": 51.92, "lon": 4.47},
+                            "logistics": {"transport_mode": "ocean_tanker", "route_distance_miles": 4980.0, "transit_time_estimated": "14 días", "regulatory_basis": "Tarifa EIA & Platts Maritime"},
+                        },
+                    },
+                },
+            )
+        if path.endswith("/incoterms/assay-datasheet"):
+            return httpx.Response(
+                200,
+                json={
+                    "status": "OK",
+                    "datasheet": {
+                        "commodity_id": "FT-CRU-WTI-CUSH",
+                        "commodity_name": "WTI Cushing",
+                        "batch_number": "BATCH-WTI-2026",
+                        "refinery_or_terminal": "Cushing Hub",
+                        "operating_company": "FuelTrack Terminal",
+                        "laboratory": "FuelTrack Lab Services",
+                        "sample_date": "2026-12-03",
+                        "bulletin_title": "Assay Oficial",
+                        "assay_sha256": "c" * 64,
+                        "astm_standards": [{"property": "API Gravity", "method": "ASTM D4052", "specification": "38-42", "result": "39.6", "status": "CONFORME"}],
+                        "distillation_cuts": [{"fraction": "Naphtha", "temp_range": "30-180°C", "yield_vol_pct": 28.5, "yield_wt_pct": 24.2}],
+                    },
+                },
+            )
+        if path.endswith("/incoterms/assay-pdf"):
+            return httpx.Response(200, content=b"%PDF-1.4\n%Mock Official FuelTrack Assay PDF\n%%EOF", headers={"content-type": "application/pdf"})
+        return httpx.Response(404, json={})
+
+    client = _make_mock_client(handler)
+    reset_fueltrack_client(client)
+    try:
+        app = create_app()
+        with TestClient(app) as tc:
+            # 1. Unified digital commodities merge into scope=all while physical stays strictly Oil & Gas (WTI & Brent)
+            ov_phys = tc.get("/api/markets/overview?scope=physical").json()
+            assert {x["symbol"] for x in ov_phys["items"]} == {"FT-CRU-WTI-CUSH", "FT-CRU-BRENT-NS"}
+
+            ov_all = tc.get("/api/markets/overview?scope=all").json()
+            syms_all = {x["symbol"] for x in ov_all["items"]}
+            assert {"FT-CRU-WTI-CUSH", "FT-CRU-BRENT-NS", "FT-GAS-RBOB-87-NYH", "GC=F", "VIRT-SPREAD-BRENT-WTI"} == syms_all
+            assert "AAL" not in syms_all
+            gold = next(x for x in ov_all["items"] if x["symbol"] == "GC=F")
+            assert gold["name"] == "Oro Comex"
+            assert gold["is_physical_eligible"] is False
+
+            # 2. Distinct real historical series per commodity with reconstructed candle open = prev_close
+            c_wti = tc.get("/api/markets/ohlcv?symbol=FT-CRU-WTI-CUSH&timeframe=1M").json()
+            c_br = tc.get("/api/markets/ohlcv?symbol=FT-CRU-BRENT-NS&timeframe=1M").json()
+            c_gold = tc.get("/api/markets/ohlcv?symbol=GC=F&timeframe=1M").json()
+            assert c_wti["latest_price"] == 87.03
+            assert c_br["latest_price"] == 91.50
+            assert c_wti["change_pct"] > 0 and c_br["change_pct"] < 0
+            assert c_br["points"][1]["open"] == 94.10
+            assert c_gold["latest_price"] == 3790.0
+            assert c_gold["points"][1]["open"] == 3627.7
+
+            # 3. Physical quote succeeds on WTI buy (Ask price)
+            q_phys = tc.post(
+                "/api/quotes/preview",
+                json={"symbol": "FT-CRU-WTI-CUSH", "market_mode": "physical", "side": "buy", "quantity": 1000, "incoterm": "FOB"},
+            )
+            assert q_phys.status_code == 200
+            qp = q_phys.json()
+            assert qp["executed_unit_price"] == round(87.03 * 1.0012, 4)
+            assert qp["incoterm"] == "FOB"
+            assert len(qp["integrity_hash"]) == 64
+
+            # 4. Physical quote blocks refined gasoline & Metals, while Digital allows them
+            q_blocked = tc.post(
+                "/api/quotes/preview",
+                json={"symbol": "FT-GAS-RBOB-87-NYH", "market_mode": "physical", "side": "sell", "quantity": 500},
+            )
+            assert q_blocked.status_code == 400
+
+            q_digital = tc.post(
+                "/api/quotes/preview",
+                json={"symbol": "FT-GAS-RBOB-87-NYH", "market_mode": "digital", "side": "sell", "quantity": 500},
+            )
+            assert q_digital.status_code == 200
+            assert q_digital.json()["incoterm"] is None
+            assert q_digital.json()["market_mode"] == "digital"
+
+            # 5. Sparkline matches get_ohlcv('1M') closes 1:1
+            wti_item = next(x for x in ov_phys["items"] if x["symbol"] == "FT-CRU-WTI-CUSH")
+            wti_1m_closes = [round(p["close"], 4) for p in c_wti["points"]]
+            assert wti_item["sparkline"] == wti_1m_closes
+
+            # 6. Physical shipping destinations + average-price estimator
+            dest_resp = tc.get("/api/quotes/shipping-destinations")
+            assert dest_resp.status_code == 200
+            dest_keys = {d["key"] for d in dest_resp.json()}
+            assert {"HOUSTON_TX", "ROTTERDAM_NL"}.issubset(dest_keys)
+
+            ship_cif = tc.post(
+                "/api/quotes/shipping-estimate",
+                json={
+                    "symbol": "FT-CRU-WTI-CUSH",
+                    "quantity": 1000,
+                    "incoterm": "CIF",
+                    "transport_mode": "MARITIME",
+                    "destination_key": "HOUSTON_TX",
+                },
+            )
+            assert ship_cif.status_code == 200
+            sc = ship_cif.json()
+            assert sc["is_average_estimate"] is True
+            assert "promedio" in sc["disclaimer"].lower()
+            assert len(sc["integrity_hash"]) == 64
+            assert sc["freight_unit_cost"] == 3.5
+            assert sc["average_estimated_unit_price"] > sc["base_commodity_unit_price"]
+            assert "EIA" not in sc["regulatory_basis"] and "DTN" not in sc["regulatory_basis"]
+
+            # Physical shipping estimate rejects Digital-only symbols (e.g., Gold Futures)
+            ship_blocked = tc.post(
+                "/api/quotes/shipping-estimate",
+                json={
+                    "symbol": "GC=F",
+                    "quantity": 100,
+                    "incoterm": "CIF",
+                    "transport_mode": "AUTO",
+                    "destination_key": "HOUSTON_TX",
+                },
+            )
+            assert ship_blocked.status_code == 400
+
+            # 7. Full Incoterms 2020 metadata, origins, scrubbed calculation & ASTM assay
+            meta_r = tc.get("/api/quotes/incoterms/metadata")
+            assert meta_r.status_code == 200
+            assert meta_r.json()["total"] == 2
+
+            orig_r = tc.get("/api/quotes/incoterms/origins?symbol=FT-CRU-WTI-CUSH")
+            assert orig_r.status_code == 200
+            assert len(orig_r.json()["available_origins"]) == 2
+
+            calc_r = tc.post(
+                "/api/quotes/incoterms/calculate",
+                json={
+                    "symbol": "FT-CRU-WTI-CUSH",
+                    "zone_id": "ROTTERDAM_ARA",
+                    "destination": "Rotterdam, Netherlands",
+                    "incoterm": "CIF",
+                    "transport_mode": "ocean_tanker",
+                    "lot_tier": "marine_cargo",
+                    "quantity": 1000,
+                },
+            )
+            assert calc_r.status_code == 200
+            calc_j = calc_r.json()
+            assert calc_j["is_average_estimate"] is True
+            assert calc_j["average_estimated_unit_bbl"] == 93.13
+            assert calc_j["average_estimated_total_usd"] == 93130.0
+            assert "platts_code" not in calc_j["quote"]
+            assert "platts_benchmark" not in calc_j["quote"]
+            reg_basis = calc_j["quote"]["destination_valuation"]["logistics"]["regulatory_basis"]
+            assert "EIA" not in reg_basis and "Platts" not in reg_basis
+
+            assay_r = tc.get("/api/quotes/incoterms/assay?symbol=FT-CRU-WTI-CUSH")
+            assert assay_r.status_code == 200
+            ds = assay_r.json()["datasheet"]
+            assert ds["is_referential"] is True
+            assert ds["batch_number"].startswith("REF-FT-CRU-WTI-CUSH-")
+            assert "Cushing" in ds["refinery_or_terminal"]
+            assert ds["report_title"].startswith("REPORTE REFERENCIAL DE ")
+
+            pdf_r = tc.get("/api/quotes/incoterms/assay-pdf?symbol=FT-CRU-WTI-CUSH")
+            assert pdf_r.status_code == 200
+            assert pdf_r.headers.get("content-type") == "application/pdf"
+            assert pdf_r.content.startswith(b"%PDF")
+    finally:
+        reset_fueltrack_client(None)
+        reset_rate_limits()
+
+
+def test_referential_reports_across_crude_gas_and_ngl() -> None:
+    """Verify Crude, Natural Gas, and NGL reports use real origin hubs, live specs, and zero fake certifications."""
+    import io
+    from pypdf import PdfReader
+
+    reset_rate_limits()
+
+    def _pdf_text(pdf_bytes: bytes) -> str:
+        reader = PdfReader(io.BytesIO(pdf_bytes))
+        raw = "\n".join((page.extract_text() or "") for page in reader.pages)
+        return " ".join(raw.split())
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        path = request.url.path
+        if path.endswith("/public/prices"):
+            return httpx.Response(200, json={"data": []})
+        if path.endswith("/logistics/physical-orders/sovereign-156"):
+            return httpx.Response(
+                200,
+                json={
+                    "data": [
+                        {
+                            "ft_code": "FT-CRU-WTI-CUSH",
+                            "name": "West Texas Intermediate Crude — Cushing Hub",
+                            "price": 85.75,
+                            "category": "Crude Oil",
+                            "api": 39.6,
+                            "sulfur_pct": 0.24,
+                            "basin_hub": "Cushing Hub, Oklahoma",
+                            "country": "United States",
+                            "unit": "USD/bbl",
+                            "source_timestamp": "2026-12-03T18:30:00+00:00",
+                        },
+                        {
+                            "ft_code": "FT-NG-HH-LA",
+                            "name": "Pipeline Dry Natural Gas — Henry Hub",
+                            "price": 3.513,
+                            "category": "Natural Gas & NGLs",
+                            "api": None,
+                            "sulfur_pct": 0.0005,
+                            "basin_hub": "Sabine Pipe Line Henry Hub, Erath, LA",
+                            "country": "United States",
+                            "unit": "USD/MMBtu",
+                            "source_timestamp": "2026-12-03T18:30:00+00:00",
+                        },
+                        {
+                            "ft_code": "FT-NGL-PROP-MB",
+                            "name": "Commercial Purity Propane HD-5 — Mont Belvieu",
+                            "price": 0.992,
+                            "category": "Natural Gas & NGLs",
+                            "api": 92.0,
+                            "sulfur_pct": 0.0005,
+                            "basin_hub": "Mont Belvieu Caverns & Fractionators, TX",
+                            "country": "United States",
+                            "unit": "USD/gal",
+                            "source_timestamp": "2026-12-03T18:30:00+00:00",
+                        },
+                    ]
+                },
+            )
+        if path.endswith("/logistics/product-origins"):
+            prod = request.url.params.get("product_id", "")
+            if prod == "FT-CRU-WTI-CUSH":
+                return httpx.Response(
+                    200,
+                    json={
+                        "available_origins": [
+                            {
+                                "id": "CUSHING_OK",
+                                "name": "Cushing NYMEX Hub Storage & Terminal (Oklahoma)",
+                                "state": "Oklahoma",
+                                "country": "USA",
+                                "facility_type": "Pipeline Hub (FCA)",
+                                "operator": "Enbridge, Enterprise Products, Plains All American",
+                            },
+                            {
+                                "id": "HOUSTON_MEH",
+                                "name": "Magellan East Houston Terminal (MEH)",
+                                "state": "Texas",
+                                "country": "USA",
+                                "facility_type": "FOB Marine Terminal",
+                                "operator": "ONEOK / Magellan Midstream",
+                            },
+                        ]
+                    },
+                )
+            return httpx.Response(200, json={"available_origins": []})
+        return httpx.Response(404, json={})
+
+    forbidden_phrases = (
+        "CERTIFICADO OFICIAL",
+        "OPERADOR CERTIFICADO",
+        "OPERADOR DE REFINER",
+        "DECLARACI",
+        "AUTENTICADO",
+        "CONFORME EN PLANTA",
+        "JEFE DE LABORATORIO",
+        "INSPECTOR AUTORIZADO",
+        "OFFICIAL CERTIFICATE",
+        "CERTIFIED OPERATOR",
+        "SWORN DECLARATION",
+        "Platts",
+        "S&P Global",
+        "Argus",
+        "Bloomberg",
+    )
+
+    client = _make_mock_client(handler)
+    reset_fueltrack_client(client)
+    try:
+        app = create_app()
+        with TestClient(app) as tc:
+            # 1. Natural Gas must NEVER show °API, 40.0°, Naphtha, or Crude distillation cuts
+            ng_json = tc.get("/api/quotes/incoterms/assay?symbol=FT-NG-HH-LA").json()["datasheet"]
+            assert ng_json["commodity_class"] == "NATURAL_GAS"
+            assert ng_json["is_referential"] is True
+            assert "SABINE PIPE LINE HENRY HUB, ERATH, LA" in ng_json["report_title"]
+            assert ng_json["distillation_cuts"] == []
+            assert "api_gravity" not in ng_json["properties"]
+            assert any("Metano" in row["col1"] for row in ng_json["profile_rows"])
+
+            ng_pdf_r = tc.get("/api/quotes/incoterms/assay-pdf?symbol=FT-NG-HH-LA")
+            assert ng_pdf_r.status_code == 200
+            ng_txt = _pdf_text(ng_pdf_r.content)
+            assert "REPORTE REFERENCIAL DE SABINE PIPE LINE HENRY HUB" in ng_txt
+            assert "SIN VALOR DE CERTIFICADO DE LABORATORIO" in ng_txt
+            assert "1,028 BTU/scf" in ng_txt
+            assert "°API" not in ng_txt
+            assert "40.0" not in ng_txt
+            assert "Nafta" not in ng_txt
+            assert "Q&Q;" not in ng_txt
+            for bad in forbidden_phrases:
+                assert bad.lower() not in ng_txt.lower(), f"Forbidden phrase '{bad}' found in Natural Gas PDF"
+
+            # 2. Propane HD-5 NGL must show GPA 2140 Specific Gravity & Propane purity, NOT 92.0°/40.0° API or crude cuts
+            ngl_json = tc.get("/api/quotes/incoterms/assay?symbol=FT-NGL-PROP-MB").json()["datasheet"]
+            assert ngl_json["commodity_class"] == "NGL"
+            assert "MONT BELVIEU CAVERNS & FRACTIONATORS, TX" in ngl_json["report_title"]
+            assert ngl_json["distillation_cuts"] == []
+            ngl_pdf_txt = _pdf_text(tc.get("/api/quotes/incoterms/assay-pdf?symbol=FT-NGL-PROP-MB").content)
+            assert "REPORTE REFERENCIAL DE MONT BELVIEU" in ngl_pdf_txt
+            assert "0.508" in ngl_pdf_txt
+            assert "92.0° API" not in ngl_pdf_txt and "40.0° API" not in ngl_pdf_txt
+
+            # 3. Crude Oil WTI with explicit origin_id must update report title to that exact terminal
+            wti_meh = tc.get("/api/quotes/incoterms/assay?symbol=FT-CRU-WTI-CUSH&origin_id=HOUSTON_MEH").json()["datasheet"]
+            assert wti_meh["commodity_class"] == "CRUDE_OIL"
+            assert "MAGELLAN EAST HOUSTON TERMINAL (MEH)" in wti_meh["report_title"]
+            assert wti_meh["operating_company"] == "ONEOK / Magellan Midstream"
+            assert wti_meh["properties"]["api_gravity"] == 39.6
+            wti_pdf_txt = _pdf_text(tc.get("/api/quotes/incoterms/assay-pdf?symbol=FT-CRU-WTI-CUSH&origin_id=HOUSTON_MEH").content)
+            assert "REPORTE REFERENCIAL DE MAGELLAN EAST HOUSTON TERMINAL" in wti_pdf_txt
+            assert "39.6° API" in wti_pdf_txt
+
+            # 4. English (lang=en) must translate all headers, specs, KPIs, and filename cleanly
+            ng_en = tc.get("/api/quotes/incoterms/assay?symbol=FT-NG-HH-LA&lang=en").json()["datasheet"]
+            assert ng_en["language"] == "en"
+            assert ng_en["document_type"] == "REFERENTIAL TECHNICAL REPORT"
+            assert ng_en["report_title"].startswith("REFERENTIAL REPORT — SABINE PIPE LINE HENRY HUB")
+            assert any("Methane (CH4)" in row["col1"] for row in ng_en["profile_rows"])
+            assert ng_en["astm_standards"][0]["status"] == "REFERENTIAL"
+
+            ng_en_pdf_r = tc.get("/api/quotes/incoterms/assay-pdf?symbol=FT-NG-HH-LA&lang=en&download=true")
+            assert ng_en_pdf_r.status_code == 200
+            assert "Referential_Report_FT-NG-HH-LA_EN.pdf" in ng_en_pdf_r.headers.get("content-disposition", "")
+            ng_en_txt = _pdf_text(ng_en_pdf_r.content)
+            assert "REFERENTIAL REPORT — SABINE PIPE LINE HENRY HUB" in ng_en_txt or "REFERENTIAL REPORT - SABINE PIPE LINE HENRY HUB" in ng_en_txt
+            assert "NO VALUE AS A LABORATORY CERTIFICATE" in ng_en_txt
+            assert "Methane (CH4)" in ng_en_txt
+            assert "°API" not in ng_en_txt
+            assert "Q&Q;" not in ng_en_txt
+            for bad in forbidden_phrases:
+                assert bad.lower() not in ng_en_txt.lower(), f"Forbidden phrase '{bad}' found in EN Gas PDF"
+
+            wti_en_pdf_txt = _pdf_text(
+                tc.get("/api/quotes/incoterms/assay-pdf?symbol=FT-CRU-WTI-CUSH&origin_id=HOUSTON_MEH&lang=en").content
+            )
+            assert "Light Sweet Crude" in wti_en_pdf_txt
+            assert "REFERENTIAL PHYSICOCHEMICAL PARAMETERS" in wti_en_pdf_txt
+            assert "39.6° API" in wti_en_pdf_txt
     finally:
         reset_fueltrack_client(None)
         reset_rate_limits()

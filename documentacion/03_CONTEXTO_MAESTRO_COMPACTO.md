@@ -7,14 +7,14 @@
 - **Correo Oficial de Verificación / Alertas:** `info@hsotrading.com` (`HSO Trading <info@hsotrading.com>`).
 - **Contacto Público (1:1):** WhatsApp `https://wa.me/+16625055091` | Teléfono `tel:+18669545938` (`+1 (866) 954-5938`).
 - **Git:** Remoto `https://github.com/huronsmithoil/trading-desk.git` | Rama `Andres` | Usuario `AndresFlores922` (Windows Credential Manager).
-- **Stack Local:** Python `3.13.2` + FastAPI `0.143.0` + SQLAlchemy `2.1.4` + SQLite (`backend/`) | React `19.1` + Vite `6.4` + Tailwind `4.1` + Framer Motion `12.9` (`frontend/`) | Header público en **Odoo 18** (`odoo18_addons/hso_trading_header_bridge/`, listo para **Odoo 19**).
+- **Stack Local:** Python `3.13.2` + FastAPI `0.143.0` + SQLAlchemy `2.1.4` + SQLite (`backend/`) | React `19.1` + Vite `6.4` + Tailwind `4.1` + Framer Motion `12.9` (`frontend/`) | Header público en **Odoo 19** (`odoo19_addons/hso_trading_header_bridge/`, listo para **Odoo 19**).
 - **Nota Windows:** Usar siempre `npm.cmd` (no `npm`). En backend usar `bcrypt` nativo (no `passlib`) y `ValidatedEmail` propio (no `email-validator`).
 
 ## 2. Alcance y Frontera de Fases
 - **FASE 1A (COMPLETADA — Commit `5457c64` en `origin/Andres`):**
   - `documentacion/`: `README.md`, `01_PLAN_MAESTRO_FASE1_ARQUITECTURA.md`, `02_PLAN_INICIAL_FASE1A_LOGIN_REGISTRO_CORREO.md`.
   - `backend/`: Auth completo (`/api/auth/signup`, `/activation`, `/activation/resend`, `/login`, `/refresh`, `/session-check`, `/ping`, `/logout`, `/profile`, `/forgot-password`, `/reset-password`) + `HSOTradingMailer` (`info@hsotrading.com`, `timeout=15s`, anti-CRLF, `html.escape`) + `6/6 pytest` pasando.
-  - `odoo18_addons/hso_trading_header_bridge/`: Botón `LOG IN ↔ Dashboard`, teléfono adaptable y flotantes WhatsApp/Teléfono sin tocar páginas pre-login.
+  - `odoo19_addons/hso_trading_header_bridge/`: Botón `LOG IN ↔ Dashboard`, teléfono adaptable y flotantes WhatsApp/Teléfono sin tocar páginas pre-login.
   - `frontend/`: Login, Registro (`Business`/`Natural`), Activación, Recuperación, Header/Flotantes, `DashboardLayout` (Modo Claro por defecto + toggle Dark, Sidebar colapsable, `DashboardHeader` con badge `Dashboard`, notificaciones, avatar, scrollbar rojo `.pagination-thin-scroll`, shimmers `.hso-skeleton`) y `DashboardHomePage` con paridad visual de `Web-app-main-2-main`.
 - **FASE 1B (SIGUIENTE PASO — Paso a paso, `< 2%` desgaste por micro-paso):**
   - Conectar **únicamente** las **93 corrientes físicas de Oil & Gas** de `ArgusFK_2` (`presio_gasolina/backend/services/sovereign_physical_catalog.py`):

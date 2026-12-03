@@ -1,9 +1,13 @@
 """Authentication, registration, email activation (info@hsotrading.com), and session router."""
 from __future__ import annotations
 
+import base64
+import hashlib
 import logging
+import re
 import secrets
 from datetime import datetime, timezone
+from pathlib import Path
 from urllib.parse import quote
 
 import jwt
@@ -16,6 +20,9 @@ from app.auth.auth_schemas import (
     ActivationInfoResponse,
     ForgotPasswordRequest,
     KycGateWebhookPayload,
+    KycStatusResponse,
+    KycSubmitRequest,
+    KycSubmitResponse,
     LoginRequest,
     LogoutRequest,
     ProfileResponse,
@@ -40,7 +47,7 @@ from app.auth.security_jwt import (
 from app.auth.security_passwords import DUMMY_BCRYPT_HASH, hash_password, verify_password
 from app.config import settings
 from app.db.database import get_db
-from app.db.models import ActivationToken, PasswordResetToken, SessionToken, User
+from app.db.models import ActivationToken, KycSubmission, PasswordResetToken, SessionToken, User
 from app.integrations.odoo_bridge import (
     exchange_odoo_sso_code,
     fetch_partner_kyc_gate,
@@ -115,7 +122,7 @@ def _set_auth_cookies(response: Response, access_token: str, refresh_token: str 
         path="/",
         max_age=refresh_max_age,
     )
-    # Lightweight presence flag read by the Odoo 18 public header to switch LOG IN -> Dashboard in 0ms
+    # Lightweight presence flag read by the Odoo 19 public header to switch LOG IN -> Dashboard in 0ms
     response.set_cookie(
         key="hso_logged_in",
         value="1",
@@ -817,3 +824,134 @@ def desk_bridge_health() -> dict:
         "execution_mode": settings.DESK_EXECUTION_MODE,
         "market_source": "FuelTrack",
     }
+
+
+_MAX_KYC_FILE_BYTES = 5 * 1024 * 1024
+
+
+def _decode_and_verify_kyc_doc(raw_b64: str, filename: str) -> tuple[str, int, str, str]:
+    """Validate Base64 document image/PDF magic bytes (JPEG/PNG/WEBP/PDF) and size <= 5MB."""
+    payload = (raw_b64 or "").strip()
+    if payload.startswith("data:"):
+        _, _, payload = payload.partition(",")
+    try:
+        raw_bytes = base64.b64decode(payload, validate=True)
+    except Exception:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Archivo codificado inválido.")
+
+    size = len(raw_bytes)
+    if size < 16 or size > _MAX_KYC_FILE_BYTES:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="El documento debe pesar entre 16 bytes y 5 MB.",
+        )
+
+    if raw_bytes.startswith(b"\xff\xd8\xff"):
+        mime = "image/jpeg"
+    elif raw_bytes.startswith(b"\x89PNG\r\n\x1a\n"):
+        mime = "image/png"
+    elif len(raw_bytes) >= 12 and raw_bytes[:4] == b"RIFF" and raw_bytes[8:12] == b"WEBP":
+        mime = "image/webp"
+    elif raw_bytes.startswith(b"%PDF-"):
+        mime = "application/pdf"
+    else:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Formato no permitido. Usa únicamente JPG, PNG, WEBP o PDF.",
+        )
+
+    safe_name = re.sub(r"[^A-Za-z0-9._-]", "_", Path(filename or "document").name)[:120] or "document"
+    digest = hashlib.sha256(raw_bytes).hexdigest()
+    return safe_name, size, mime, digest
+
+
+@router.post("/kyc/submit", response_model=KycSubmitResponse)
+def submit_kyc_express(
+    body: KycSubmitRequest,
+    request: Request,
+    db: Session = Depends(get_db),
+    user: User = Depends(_get_current_user),
+) -> KycSubmitResponse:
+    """Receive validated front/back KYC documents, record SHA-256 hashes, and update status."""
+    ip = _client_ip(request)
+    if not check_rate_limit(f"kyc:{user.id}:{ip}", max_attempts=10, window_seconds=300):
+        raise HTTPException(status_code=status.HTTP_429_TOO_MANY_REQUESTS, detail="Too many KYC attempts. Retry later.")
+
+    if body.document_type in ("dni", "license") and not (body.back_image_base64 and body.back_filename):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Se requieren ambas caras (anverso y reverso) para Cédula/DNI o Licencia.",
+        )
+
+    f_name, f_size, f_mime, f_sha = _decode_and_verify_kyc_doc(body.front_image_base64, body.front_filename)
+    b_name = b_mime = b_sha = None
+    b_size = None
+    if body.back_image_base64:
+        b_name, b_size, b_mime, b_sha = _decode_and_verify_kyc_doc(
+            body.back_image_base64, body.back_filename or "back_doc"
+        )
+
+    submission = KycSubmission(
+        user_id=user.id,
+        document_type=body.document_type,
+        document_number=(body.document_number or "").strip() or None,
+        full_name=(body.full_name or "").strip() or None,
+        front_filename=f_name,
+        front_mime=f_mime,
+        front_size_bytes=f_size,
+        front_sha256=f_sha,
+        back_filename=b_name,
+        back_mime=b_mime,
+        back_size_bytes=b_size,
+        back_sha256=b_sha,
+        status="PENDING_REVIEW",
+    )
+    user.kyc_status = "PENDING_REVIEW"
+    db.add(submission)
+    db.add(user)
+    db.commit()
+    db.refresh(submission)
+
+    submitted_iso = (
+        submission.created_at.isoformat()
+        if submission.created_at
+        else datetime.now(timezone.utc).isoformat()
+    )
+    return KycSubmitResponse(
+        ok=True,
+        submission_id=submission.id,
+        kyc_status=user.kyc_status,
+        document_type=submission.document_type,
+        front_sha256=submission.front_sha256,
+        back_sha256=submission.back_sha256,
+        submitted_at=submitted_iso,
+    )
+
+
+@router.get("/kyc/status", response_model=KycStatusResponse)
+def get_kyc_status(
+    db: Session = Depends(get_db),
+    user: User = Depends(_get_current_user),
+) -> KycStatusResponse:
+    """Return latest KYC submission audit metadata for the authenticated user."""
+    latest = (
+        db.query(KycSubmission)
+        .filter(KycSubmission.user_id == user.id)
+        .order_by(KycSubmission.id.desc())
+        .first()
+    )
+    if not latest:
+        return KycStatusResponse(kyc_status=user.kyc_status, has_submission=False)
+
+    return KycStatusResponse(
+        kyc_status=user.kyc_status,
+        has_submission=True,
+        document_type=latest.document_type,
+        document_number=latest.document_number,
+        full_name=latest.full_name,
+        front_filename=latest.front_filename,
+        back_filename=latest.back_filename,
+        front_sha256=latest.front_sha256,
+        back_sha256=latest.back_sha256,
+        submitted_at=latest.created_at.isoformat() if latest.created_at else None,
+    )

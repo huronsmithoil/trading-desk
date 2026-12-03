@@ -183,6 +183,15 @@ def classify_market_item(
     norm_text = f"{upper} {raw_category} {name} {raw.get('subcategory', '')}".lower()
     cat_lower = raw_category.lower()
 
+    # Rule A0: Unified non-physical Digital catalog assets (commodities futures, spreads, FX)
+    if raw.get("_digital_only") is True:
+        return {
+            "is_physical_eligible": False,
+            "physical_group": None,
+            "delivery_mode": "MARKET_REFERENCE",
+            "category": raw_category,
+        }
+
     # Rule A: Explicit Merey Exclusion (available only in Todos / MARKET_REFERENCE)
     if upper == "FT-CRU-MRY-JOSE" or "merey" in norm_text:
         return {

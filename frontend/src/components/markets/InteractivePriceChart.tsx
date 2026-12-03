@@ -1,297 +1,467 @@
-import React, { useEffect, useId, useMemo, useState } from "react";
-import { motion } from "framer-motion";
-import { Activity } from "lucide-react";
-import { OhlcvPoint, formatMarketPrice } from "../../services/marketApi";
+import React, { useEffect, useMemo, useRef, useState } from "react";
+import {
+  AreaSeries,
+  CandlestickSeries,
+  ColorType,
+  CrosshairMode,
+  HistogramSeries,
+  IChartApi,
+  ISeriesApi,
+  LineSeries,
+  UTCTimestamp,
+  createChart,
+} from "lightweight-charts";
+import { Activity, BarChart2, Layers, TrendingUp } from "lucide-react";
+import { LiveCandleTick, OhlcvPoint, Sox404Reference, formatMarketPrice } from "../../services/marketApi";
 import { useTheme } from "../../context/ThemeContext";
+
+export type ChartViewMode = "candles" | "line";
 
 interface InteractivePriceChartProps {
   points: OhlcvPoint[];
   loading: boolean;
   symbol?: string;
+  timeframe?: string;
   height?: number;
+  heightClassName?: string;
   unit?: string;
   accentPositive?: boolean;
   emptyLabel?: string;
+  sox404?: Sox404Reference | null;
+  liveTick?: LiveCandleTick | null;
+  defaultViewMode?: ChartViewMode;
 }
 
-const PAD_LEFT = 54;
-const PAD_RIGHT = 14;
-const PAD_TOP = 16;
-const PAD_BOTTOM = 26;
-const VIEW_W = 720;
+function calcSmaSeries(pts: OhlcvPoint[], period: number): Array<{ time: UTCTimestamp; value: number }> {
+  const out: Array<{ time: UTCTimestamp; value: number }> = [];
+  if (pts.length < 2) return out;
+  let sum = 0;
+  for (let i = 0; i < pts.length; i += 1) {
+    sum += pts[i].close;
+    if (i >= period) {
+      sum -= pts[i - period].close;
+    }
+    if (i >= period - 1) {
+      out.push({ time: pts[i].time as UTCTimestamp, value: Number((sum / period).toFixed(6)) });
+    }
+  }
+  return out;
+}
+
+function calcEmaSeries(pts: OhlcvPoint[], period: number): Array<{ time: UTCTimestamp; value: number }> {
+  const out: Array<{ time: UTCTimestamp; value: number }> = [];
+  if (pts.length < 2) return out;
+  const k = 2 / (period + 1);
+  let ema = pts[0].close;
+  for (let i = 0; i < pts.length; i += 1) {
+    ema = i === 0 ? pts[0].close : pts[i].close * k + ema * (1 - k);
+    out.push({ time: pts[i].time as UTCTimestamp, value: Number(ema.toFixed(6)) });
+  }
+  return out;
+}
 
 const InteractivePriceChart: React.FC<InteractivePriceChartProps> = ({
   points,
   loading,
   symbol,
-  height = 240,
+  timeframe = "1M",
+  height,
+  heightClassName = "h-[46vh] min-h-[300px] max-h-[520px]",
   unit = "USD/bbl",
   accentPositive = true,
   emptyLabel = "Sin historial disponible en FuelTrack para este activo",
+  sox404 = null,
+  liveTick = null,
+  defaultViewMode = "candles",
 }) => {
   const { darkMode } = useTheme();
-  const gradId = useId().replace(/:/g, "");
-  const [hoverIdx, setHoverIdx] = useState<number | null>(null);
+  const containerRef = useRef<HTMLDivElement | null>(null);
+  const chartRef = useRef<IChartApi | null>(null);
+  const mainSeriesRef = useRef<ISeriesApi<"Candlestick"> | ISeriesApi<"Area"> | null>(null);
+  const volSeriesRef = useRef<ISeriesApi<"Histogram"> | null>(null);
 
+  const [viewMode, setViewMode] = useState<ChartViewMode>(defaultViewMode);
+  const [showEma, setShowEma] = useState(true);
+  const [showSma, setShowSma] = useState(false);
+  const [showVol, setShowVol] = useState(true);
+  const [hoverCandle, setHoverCandle] = useState<OhlcvPoint | null>(null);
+
+  const basePoints = useMemo(() => {
+    const dedup = new Map<number, OhlcvPoint>();
+    for (const p of points) {
+      dedup.set(p.time, p);
+    }
+    return Array.from(dedup.values()).sort((a, b) => a.time - b.time);
+  }, [points]);
+
+  // Initialize & populate TradingView Lightweight Charts canvas with authentic historical OHLC
   useEffect(() => {
-    setHoverIdx(null);
-  }, [symbol, points]);
-
-  const viewH = Math.max(180, height);
-  const plotW = VIEW_W - PAD_LEFT - PAD_RIGHT;
-  const plotH = viewH - PAD_TOP - PAD_BOTTOM;
-
-  const computed = useMemo(() => {
-    if (!points.length) {
-      return null;
+    const el = containerRef.current;
+    if (!el || loading || basePoints.length === 0) {
+      return;
     }
-    const closes = points.map((p) => p.close);
-    let minVal = Math.min(...closes);
-    let maxVal = Math.max(...closes);
-    if (minVal === maxVal) {
-      const pad = Math.max(0.5, Math.abs(minVal) * 0.02);
-      minVal -= pad;
-      maxVal += pad;
+
+    const bg = darkMode ? "#0F172A" : "#FFFFFF";
+    const text = darkMode ? "#94A3B8" : "#646E82";
+    const grid = darkMode ? "rgba(51, 65, 85, 0.45)" : "rgba(226, 232, 240, 0.85)";
+    const border = darkMode ? "#334155" : "#EAECEF";
+    const isUpSeries =
+      basePoints.length >= 2
+        ? basePoints[basePoints.length - 1].close >= basePoints[0].close
+        : accentPositive;
+    const areaColor = isUpSeries ? "#10B981" : "#DC2626";
+
+    const chart = createChart(el, {
+      width: el.clientWidth || 720,
+      height: height || el.clientHeight || 340,
+      layout: {
+        background: { type: ColorType.Solid, color: bg },
+        textColor: text,
+        fontSize: 11,
+      },
+      grid: {
+        vertLines: { color: grid },
+        horzLines: { color: grid },
+      },
+      crosshair: {
+        mode: CrosshairMode.Normal,
+      },
+      rightPriceScale: {
+        borderColor: border,
+        scaleMargins: { top: 0.08, bottom: showVol ? 0.2 : 0.06 },
+      },
+      timeScale: {
+        borderColor: border,
+        timeVisible: false,
+        secondsVisible: false,
+      },
+      localization: {
+        priceFormatter: (p: number) => formatMarketPrice(p, unit),
+      },
+    });
+    chartRef.current = chart;
+
+    if (viewMode === "candles") {
+      const candleSeries = chart.addSeries(CandlestickSeries, {
+        upColor: "#10B981",
+        downColor: "#EF4444",
+        borderUpColor: "#10B981",
+        borderDownColor: "#EF4444",
+        wickUpColor: "#10B981",
+        wickDownColor: "#EF4444",
+      });
+      candleSeries.setData(
+        basePoints.map((p) => ({
+          time: p.time as UTCTimestamp,
+          open: p.open,
+          high: p.high,
+          low: p.low,
+          close: p.close,
+        }))
+      );
+      mainSeriesRef.current = candleSeries;
     } else {
-      const span = maxVal - minVal;
-      minVal -= span * 0.08;
-      maxVal += span * 0.08;
+      const areaSeries = chart.addSeries(AreaSeries, {
+        lineColor: areaColor,
+        topColor: isUpSeries ? "rgba(16, 185, 129, 0.28)" : "rgba(220, 38, 38, 0.25)",
+        bottomColor: isUpSeries ? "rgba(16, 185, 129, 0.02)" : "rgba(220, 38, 38, 0.01)",
+        lineWidth: 2,
+      });
+      areaSeries.setData(
+        basePoints.map((p) => ({
+          time: p.time as UTCTimestamp,
+          value: p.close,
+        }))
+      );
+      mainSeriesRef.current = areaSeries;
     }
 
-    const span = maxVal - minVal || 1;
-    const coords = points.map((pt, idx) => {
-      const x =
-        points.length === 1
-          ? PAD_LEFT + plotW / 2
-          : PAD_LEFT + (idx / (points.length - 1)) * plotW;
-      const y = PAD_TOP + plotH - ((pt.close - minVal) / span) * plotH;
-      return { x, y, pt };
+    if (showEma) {
+      const ema9 = chart.addSeries(LineSeries, {
+        color: "#F59E0B",
+        lineWidth: 2,
+        priceLineVisible: false,
+        lastValueVisible: false,
+      });
+      ema9.setData(calcEmaSeries(basePoints, 9));
+
+      const ema21 = chart.addSeries(LineSeries, {
+        color: "#06B6D4",
+        lineWidth: 2,
+        priceLineVisible: false,
+        lastValueVisible: false,
+      });
+      ema21.setData(calcEmaSeries(basePoints, 21));
+    }
+
+    if (showSma && basePoints.length >= 20) {
+      const sma20 = chart.addSeries(LineSeries, {
+        color: "#8B5CF6",
+        lineWidth: 2,
+        lineStyle: 2,
+        priceLineVisible: false,
+        lastValueVisible: false,
+      });
+      sma20.setData(calcSmaSeries(basePoints, 20));
+    }
+
+    if (showVol) {
+      const volSeries = chart.addSeries(HistogramSeries, {
+        priceFormat: { type: "volume" },
+        priceScaleId: "vol",
+        lastValueVisible: false,
+        priceLineVisible: false,
+      });
+      chart.priceScale("vol").applyOptions({
+        scaleMargins: { top: 0.82, bottom: 0 },
+      });
+      volSeries.setData(
+        basePoints.map((p) => ({
+          time: p.time as UTCTimestamp,
+          value: Math.max(0, p.volume || 0),
+          color: p.close >= p.open ? "rgba(16, 185, 129, 0.35)" : "rgba(239, 68, 68, 0.35)",
+        }))
+      );
+      volSeriesRef.current = volSeries;
+    } else {
+      volSeriesRef.current = null;
+    }
+
+    chart.timeScale().fitContent();
+
+    const pointMap = new Map<number, OhlcvPoint>();
+    for (const p of basePoints) pointMap.set(p.time, p);
+
+    chart.subscribeCrosshairMove((param) => {
+      if (!param.time || typeof param.time !== "number") {
+        setHoverCandle(null);
+        return;
+      }
+      const match = pointMap.get(param.time);
+      setHoverCandle(match || null);
     });
 
-    const linePath = coords
-      .map((c, idx) => `${idx === 0 ? "M" : "L"} ${c.x.toFixed(2)} ${c.y.toFixed(2)}`)
-      .join(" ");
-    const first = coords[0];
-    const last = coords[coords.length - 1];
-    const baselineY = PAD_TOP + plotH;
-    const areaPath = `${linePath} L ${last.x.toFixed(2)} ${baselineY.toFixed(2)} L ${first.x.toFixed(2)} ${baselineY.toFixed(2)} Z`;
-
-    const isPositive =
-      points.length >= 2 ? points[points.length - 1].close >= points[0].close : accentPositive;
-
-    const midVal = (minVal + maxVal) / 2;
-    const xTickIndices =
-      points.length <= 5
-        ? points.map((_, i) => i)
-        : [0, Math.floor(points.length * 0.25), Math.floor(points.length * 0.5), Math.floor(points.length * 0.75), points.length - 1];
-
-    const spanDays =
-      points.length >= 2
-        ? Math.max(1, (points[points.length - 1].time - points[0].time) / 86400)
-        : 1;
-
-    return {
-      coords,
-      linePath,
-      areaPath,
-      minVal,
-      midVal,
-      maxVal,
-      isPositive,
-      spanDays,
-      xTickIndices: Array.from(new Set(xTickIndices)),
-    };
-  }, [points, plotW, plotH, accentPositive]);
-
-  if (loading) {
-    return <div className="w-full rounded-xl hso-skeleton" style={{ height }} />;
-  }
-
-  if (!computed) {
-    return (
-      <div
-        className={`w-full rounded-xl border border-dashed flex flex-col items-center justify-center gap-2 text-center px-4 ${
-          darkMode ? "border-gray-700 bg-gray-900/40 text-gray-400" : "border-slate-200 bg-slate-50/70 text-[#646E82]"
-        }`}
-        style={{ height }}
-      >
-        <Activity className="w-5 h-5 opacity-60" />
-        <span className="text-xs font-medium">{emptyLabel}</span>
-      </div>
-    );
-  }
-
-  const strokeColor = computed.isPositive ? "#10B981" : "#dc2626";
-  const gridStroke = darkMode ? "#374151" : "#EAECEF";
-  const axisText = darkMode ? "#9CA3AF" : "#646E82";
-  const activeCoord =
-    hoverIdx !== null && computed.coords[hoverIdx]
-      ? computed.coords[hoverIdx]
-      : null;
-
-  const handleMouseMove = (e: React.MouseEvent<SVGSVGElement>) => {
-    const rect = e.currentTarget.getBoundingClientRect();
-    if (!rect.width || !computed.coords.length) return;
-    const relX = ((e.clientX - rect.left) / rect.width) * VIEW_W;
-    let bestIdx = 0;
-    let bestDist = Infinity;
-    for (let i = 0; i < computed.coords.length; i += 1) {
-      const dist = Math.abs(computed.coords[i].x - relX);
-      if (dist < bestDist) {
-        bestDist = dist;
-        bestIdx = i;
+    const ro = new ResizeObserver((entries) => {
+      for (const entry of entries) {
+        const w = Math.floor(entry.contentRect.width);
+        const h = Math.floor(entry.contentRect.height);
+        if (w > 0 && h > 0 && chartRef.current) {
+          chartRef.current.applyOptions({ width: w, height: h });
+        }
       }
+    });
+    ro.observe(el);
+
+    return () => {
+      ro.disconnect();
+      mainSeriesRef.current = null;
+      volSeriesRef.current = null;
+      chart.remove();
+      chartRef.current = null;
+    };
+  }, [basePoints, loading, darkMode, unit, viewMode, showEma, showSma, showVol, accentPositive]);
+
+  // Smooth real-time update() on live SSE ticks without recreating canvas
+  useEffect(() => {
+    const bar = liveTick?.last_candle;
+    const series = mainSeriesRef.current;
+    if (!bar || !series || !basePoints.length) return;
+    if (liveTick.symbol.toUpperCase() !== (symbol || "").toUpperCase()) return;
+
+    const lastBaseTime = basePoints[basePoints.length - 1].time;
+    if (bar.time < lastBaseTime) return;
+
+    try {
+      if (viewMode === "candles") {
+        (series as ISeriesApi<"Candlestick">).update({
+          time: bar.time as UTCTimestamp,
+          open: bar.open,
+          high: bar.high,
+          low: bar.low,
+          close: bar.close,
+        });
+      } else {
+        (series as ISeriesApi<"Area">).update({
+          time: bar.time as UTCTimestamp,
+          value: bar.close,
+        });
+      }
+      if (volSeriesRef.current) {
+        volSeriesRef.current.update({
+          time: bar.time as UTCTimestamp,
+          value: Math.max(0, bar.volume || 0),
+          color: bar.close >= bar.open ? "rgba(16, 185, 129, 0.35)" : "rgba(239, 68, 68, 0.35)",
+        });
+      }
+    } catch {
+      // ignore out-of-order SSE update during asset switch
     }
-    setHoverIdx(bestIdx);
-  };
+  }, [liveTick, symbol, viewMode, basePoints]);
+
+  const activeBar = liveTick?.last_candle || basePoints[basePoints.length - 1] || null;
+  const shownBar = hoverCandle || activeBar;
+  const liveSox = liveTick?.sox404 || sox404;
 
   return (
-    <div className="relative w-full select-none" style={{ height }}>
-      <svg
-        viewBox={`0 0 ${VIEW_W} ${viewH}`}
-        preserveAspectRatio="none"
-        className="w-full h-full overflow-visible cursor-crosshair"
-        onMouseMove={handleMouseMove}
-        onMouseLeave={() => setHoverIdx(null)}
-        aria-label="Live FuelTrack Price History Chart"
-      >
-        <defs>
-          <linearGradient id={gradId} x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stopColor={strokeColor} stopOpacity="0.22" />
-            <stop offset="100%" stopColor={strokeColor} stopOpacity="0.01" />
-          </linearGradient>
-        </defs>
-
-        {/* Horizontal Grid Lines + Y-Axis Labels */}
-        {[
-          { y: PAD_TOP, val: computed.maxVal },
-          { y: PAD_TOP + plotH / 2, val: computed.midVal },
-          { y: PAD_TOP + plotH, val: computed.minVal },
-        ].map((tick, idx) => (
-          <g key={idx}>
-            <line
-              x1={PAD_LEFT}
-              y1={tick.y}
-              x2={VIEW_W - PAD_RIGHT}
-              y2={tick.y}
-              stroke={gridStroke}
-              strokeDasharray="4 4"
-            />
-            <text
-              x={PAD_LEFT - 8}
-              y={tick.y + 3}
-              textAnchor="end"
-              fill={axisText}
-              fontSize="10"
-              className="tabular-nums"
+    <div className="flex flex-col gap-2.5 w-full">
+      {/* Control Toolbar: Velas/Línea + EMA/SMA/Vol + Live Historical Status */}
+      <div className="flex flex-wrap items-center justify-between gap-2 w-full">
+        <div className="flex flex-wrap items-center gap-2">
+          {/* Velas vs Línea Switcher */}
+          <div
+            className={`inline-flex p-0.5 rounded-xl border ${
+              darkMode ? "bg-gray-900 border-gray-700" : "bg-slate-100 border-slate-200"
+            }`}
+          >
+            <button
+              type="button"
+              onClick={() => setViewMode("candles")}
+              className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-bold transition-colors cursor-pointer ${
+                viewMode === "candles"
+                  ? "bg-red-600 text-white shadow-2xs"
+                  : darkMode
+                  ? "text-gray-300 hover:text-white"
+                  : "text-[#646E82] hover:text-[#0D1D3A]"
+              }`}
             >
-              {formatMarketPrice(tick.val, unit)}
-            </text>
-          </g>
-        ))}
-
-        {/* Area & Price Path */}
-        <path d={computed.areaPath} fill={`url(#${gradId})`} />
-        <motion.path
-          key={`${symbol || "chart"}-${points.length}-${points[0]?.time || 0}`}
-          d={computed.linePath}
-          fill="none"
-          stroke={strokeColor}
-          strokeWidth="2.5"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-          initial={{ pathLength: 0.25, opacity: 0.7 }}
-          animate={{ pathLength: 1, opacity: 1 }}
-          transition={{ duration: 0.32, ease: "easeOut" }}
-        />
-
-        {/* X-Axis Dates */}
-        {computed.xTickIndices.map((idx) => {
-          const c = computed.coords[idx];
-          if (!c) return null;
-          const label =
-            computed.spanDays > 1825
-              ? c.pt.date.slice(0, 4)
-              : computed.spanDays > 180
-              ? c.pt.date.slice(0, 7)
-              : c.pt.date.slice(5);
-          return (
-            <text
-              key={idx}
-              x={c.x}
-              y={viewH - 6}
-              textAnchor={idx === 0 ? "start" : idx === computed.coords.length - 1 ? "end" : "middle"}
-              fill={axisText}
-              fontSize="10"
-              className="tabular-nums"
+              <BarChart2 className="w-3.5 h-3.5" />
+              <span>Velas</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setViewMode("line")}
+              className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-bold transition-colors cursor-pointer ${
+                viewMode === "line"
+                  ? "bg-red-600 text-white shadow-2xs"
+                  : darkMode
+                  ? "text-gray-300 hover:text-white"
+                  : "text-[#646E82] hover:text-[#0D1D3A]"
+              }`}
             >
-              {label}
-            </text>
-          );
-        })}
-
-        {/* Hover Crosshair */}
-        {activeCoord && (
-          <g>
-            <line
-              x1={activeCoord.x}
-              y1={PAD_TOP}
-              x2={activeCoord.x}
-              y2={PAD_TOP + plotH}
-              stroke={darkMode ? "#6B7280" : "#94A3B8"}
-              strokeDasharray="3 3"
-            />
-            <line
-              x1={PAD_LEFT}
-              y1={activeCoord.y}
-              x2={VIEW_W - PAD_RIGHT}
-              y2={activeCoord.y}
-              stroke={darkMode ? "#4B5563" : "#CBD5E1"}
-              strokeDasharray="3 3"
-            />
-            <circle
-              cx={activeCoord.x}
-              cy={activeCoord.y}
-              r="9"
-              fill={strokeColor}
-              fillOpacity="0.18"
-            />
-            <circle
-              cx={activeCoord.x}
-              cy={activeCoord.y}
-              r="5"
-              fill={strokeColor}
-              stroke={darkMode ? "#111827" : "#FFFFFF"}
-              strokeWidth="2"
-            />
-          </g>
-        )}
-      </svg>
-
-      {/* Floating Crosshair Tooltip */}
-      {activeCoord && (
-        <div
-          className={`pointer-events-none absolute top-2 right-2 px-3 py-1.5 rounded-lg border text-xs shadow-sm backdrop-blur-xs ${
-            darkMode
-              ? "bg-gray-900/90 border-gray-700 text-gray-100"
-              : "bg-white/95 border-[#EAECEF] text-[#0D1D3A]"
-          }`}
-        >
-          <div className="font-bold tabular-nums">
-            {formatMarketPrice(activeCoord.pt.close, unit)}{" "}
-            <span className={`font-normal text-[10px] ${darkMode ? "text-gray-400" : "text-[#646E82]"}`}>
-              {unit}
-            </span>
+              <TrendingUp className="w-3.5 h-3.5" />
+              <span>Línea</span>
+            </button>
           </div>
-          {activeCoord.pt.high !== activeCoord.pt.low && (
-            <div className={`text-[10px] tabular-nums ${darkMode ? "text-gray-300" : "text-slate-600"}`}>
-              H: {formatMarketPrice(activeCoord.pt.high, unit)} &bull; L: {formatMarketPrice(activeCoord.pt.low, unit)}
-            </div>
-          )}
-          <div className={`text-[10px] tabular-nums ${darkMode ? "text-gray-400" : "text-[#646E82]"}`}>
-            {activeCoord.pt.date}
+
+          {/* Indicator Toggles: EMA, SMA, Vol */}
+          <div className="inline-flex items-center gap-1">
+            <button
+              type="button"
+              onClick={() => setShowEma((v) => !v)}
+              className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-bold border transition-colors cursor-pointer ${
+                showEma
+                  ? darkMode
+                    ? "bg-amber-500/15 border-amber-500/40 text-amber-300"
+                    : "bg-amber-50 border-amber-300 text-amber-700"
+                  : darkMode
+                  ? "bg-gray-900 border-gray-700 text-gray-400"
+                  : "bg-white border-slate-200 text-slate-500"
+              }`}
+              title="EMA 9 (Ámbar) & EMA 21 (Cian)"
+            >
+              <Activity className="w-3 h-3" />
+              <span>EMA</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setShowSma((v) => !v)}
+              className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-bold border transition-colors cursor-pointer ${
+                showSma
+                  ? darkMode
+                    ? "bg-violet-500/15 border-violet-500/40 text-violet-300"
+                    : "bg-violet-50 border-violet-300 text-violet-700"
+                  : darkMode
+                  ? "bg-gray-900 border-gray-700 text-gray-400"
+                  : "bg-white border-slate-200 text-slate-500"
+              }`}
+              title="Media Móvil Simple 20 períodos"
+            >
+              <Layers className="w-3 h-3" />
+              <span>SMA</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setShowVol((v) => !v)}
+              className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border transition-colors cursor-pointer ${
+                showVol
+                  ? darkMode
+                    ? "bg-emerald-500/15 border-emerald-500/40 text-emerald-300"
+                    : "bg-emerald-50 border-emerald-300 text-emerald-700"
+                  : darkMode
+                  ? "bg-gray-900 border-gray-700 text-gray-400"
+                  : "bg-white border-slate-200 text-slate-500"
+              }`}
+            >
+              Vol
+            </button>
           </div>
         </div>
+
+        {/* Live Bid/Ask SOX 404 & Authentic History Badge */}
+        <div className="flex flex-wrap items-center gap-2 text-[11px]">
+          {liveSox?.fueltrack_bid_price && liveSox?.fueltrack_ask_price && (
+            <span
+              className={`px-2.5 py-1 rounded-lg border font-mono tabular-nums ${
+                darkMode ? "bg-gray-900 border-gray-700 text-gray-300" : "bg-slate-50 border-[#EAECEF] text-[#0D1D3A]"
+              }`}
+            >
+              Bid <strong className="text-red-500">{formatMarketPrice(liveSox.fueltrack_bid_price, unit)}</strong> &bull; Ask{" "}
+              <strong className="text-emerald-500">{formatMarketPrice(liveSox.fueltrack_ask_price, unit)}</strong>
+            </span>
+          )}
+          <span
+            className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg font-bold tabular-nums ${
+              darkMode ? "bg-emerald-500/15 text-emerald-300" : "bg-emerald-50 text-emerald-700"
+            }`}
+          >
+            <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
+            <span>Histórico FuelTrack &bull; {timeframe}</span>
+          </span>
+        </div>
+      </div>
+
+      {/* OHLCV Live Readout Bar */}
+      {shownBar && !loading && (
+        <div className={`flex flex-wrap items-center gap-3 text-[11px] tabular-nums ${darkMode ? "text-gray-300" : "text-[#646E82]"}`}>
+          <span className="font-mono font-semibold">{shownBar.date}</span>
+          <span>O: <strong className={darkMode ? "text-white" : "text-[#0D1D3A]"}>{formatMarketPrice(shownBar.open, unit)}</strong></span>
+          <span>H: <strong className="text-emerald-500">{formatMarketPrice(shownBar.high, unit)}</strong></span>
+          <span>L: <strong className="text-red-500">{formatMarketPrice(shownBar.low, unit)}</strong></span>
+          <span>C: <strong className={darkMode ? "text-white" : "text-[#0D1D3A]"}>{formatMarketPrice(shownBar.close, unit)}</strong></span>
+          {showEma && (
+            <span className="text-[10px] opacity-80">
+              &bull; <span className="text-amber-500 font-bold">EMA 9</span> / <span className="text-cyan-500 font-bold">EMA 21</span>
+            </span>
+          )}
+        </div>
+      )}
+
+      {/* Fluid Percentage Chart Canvas */}
+      {loading ? (
+        <div
+          className={`w-full rounded-xl hso-skeleton ${height ? "" : heightClassName}`}
+          style={height ? { height } : undefined}
+        />
+      ) : basePoints.length === 0 ? (
+        <div
+          className={`w-full rounded-xl border border-dashed flex flex-col items-center justify-center gap-2 text-center px-4 ${
+            height ? "" : heightClassName
+          } ${
+            darkMode ? "border-gray-700 bg-gray-900/40 text-gray-400" : "border-slate-200 bg-slate-50/70 text-[#646E82]"
+          }`}
+          style={height ? { height } : undefined}
+        >
+          <Activity className="w-5 h-5 opacity-60" />
+          <span className="text-xs font-medium">{emptyLabel}</span>
+        </div>
+      ) : (
+        <div
+          ref={containerRef}
+          className={`w-full rounded-xl overflow-hidden border ${height ? "" : heightClassName} ${
+            darkMode ? "border-gray-700/80 bg-[#0F172A]" : "border-[#EAECEF] bg-white"
+          }`}
+          style={height ? { height } : undefined}
+        />
       )}
     </div>
   );

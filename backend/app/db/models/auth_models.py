@@ -126,3 +126,28 @@ class SessionToken(Base):
     active_seconds: Mapped[int | None] = mapped_column(Integer, nullable=True)
 
     user: Mapped[User] = relationship("User", back_populates="sessions")
+
+
+class KycSubmission(Base):
+    """Encrypted-hash audit record of Express KYC document uploads (no raw executable scripts)."""
+
+    __tablename__ = "kyc_submissions"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    user_id: Mapped[int] = mapped_column(Integer, ForeignKey("user.id", ondelete="CASCADE"), nullable=False, index=True)
+    document_type: Mapped[str] = mapped_column(String(24), nullable=False)
+    document_number: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    full_name: Mapped[str | None] = mapped_column(String(160), nullable=True)
+
+    front_filename: Mapped[str] = mapped_column(String(180), nullable=False)
+    front_mime: Mapped[str] = mapped_column(String(64), nullable=False)
+    front_size_bytes: Mapped[int] = mapped_column(Integer, nullable=False)
+    front_sha256: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
+
+    back_filename: Mapped[str | None] = mapped_column(String(180), nullable=True)
+    back_mime: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    back_size_bytes: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    back_sha256: Mapped[str | None] = mapped_column(String(64), nullable=True, index=True)
+
+    status: Mapped[str] = mapped_column(String(32), nullable=False, default="PENDING_REVIEW", index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)

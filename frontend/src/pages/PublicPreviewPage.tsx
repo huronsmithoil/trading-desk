@@ -14,7 +14,7 @@ const PublicPreviewPage: React.FC = () => {
       <main className="flex-1 max-w-5xl mx-auto w-full px-4 sm:px-8 py-12 sm:py-16 space-y-8">
         <div className="bg-white rounded-3xl p-8 sm:p-10 shadow-sm border border-slate-200/80 space-y-6">
           <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-red-50 border border-red-200 text-red-700 text-xs font-bold uppercase tracking-wider">
-            <span>Fase 1A Local Preview &bull; Header Odoo 18 Bridge</span>
+            <span>Fase 1A Local Preview &bull; Header Odoo 19 Bridge</span>
           </div>
 
           <h1 className="text-3xl sm:text-4xl font-extrabold tracking-tight text-slate-950">
@@ -22,7 +22,7 @@ const PublicPreviewPage: React.FC = () => {
           </h1>
 
           <p className="text-slate-600 text-sm sm:text-base max-w-2xl leading-relaxed">
-            Las páginas públicas previas al login se conservan intactas en <strong>hsotrading.com</strong> (Odoo 18).
+            Las páginas públicas previas al login se conservan intactas en <strong>hsotrading.com</strong> (Odoo 19).
             Esta vista local te permite probar el botón dinámico{" "}
             <strong>LOG IN ↔ Dashboard</strong>, el teléfono del header, los botones flotantes{" "}
             <strong>WhatsApp / Teléfono</strong> (esquina inferior derecha) y todo el flujo de registro, verificación vía{" "}

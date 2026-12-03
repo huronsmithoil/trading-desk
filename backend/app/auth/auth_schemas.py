@@ -183,3 +183,36 @@ class ResetPasswordRequest(BaseModel):
     token: str = Field(min_length=16, max_length=256)
     email: ValidatedEmail
     password: StrongPassword
+
+
+class KycSubmitRequest(BaseModel):
+    document_type: Literal["dni", "passport", "license"] = "dni"
+    document_number: str | None = Field(default=None, max_length=64)
+    full_name: str | None = Field(default=None, max_length=160)
+    front_filename: str = Field(min_length=1, max_length=180)
+    front_image_base64: str = Field(min_length=16, max_length=8_000_000)
+    back_filename: str | None = Field(default=None, max_length=180)
+    back_image_base64: str | None = Field(default=None, max_length=8_000_000)
+
+
+class KycSubmitResponse(BaseModel):
+    ok: bool = True
+    submission_id: int
+    kyc_status: str
+    document_type: str
+    front_sha256: str
+    back_sha256: str | None = None
+    submitted_at: str
+
+
+class KycStatusResponse(BaseModel):
+    kyc_status: str
+    has_submission: bool
+    document_type: str | None = None
+    document_number: str | None = None
+    full_name: str | None = None
+    front_filename: str | None = None
+    back_filename: str | None = None
+    front_sha256: str | None = None
+    back_sha256: str | None = None
+    submitted_at: str | None = None
