@@ -39,6 +39,7 @@ import {
   getAssayPdfUrl,
 } from "../../services/marketApi";
 import { useTheme } from "../../context/ThemeContext";
+import { useLanguage } from "../../context/LanguageContext";
 
 interface PhysicalIncotermFlowProps {
   asset: MarketItem;
@@ -256,7 +257,7 @@ function buildQuoteCanvas(res: IncotermFullQuoteResponse): HTMLCanvasElement {
   drawBox(56, 902, 1488, 134, "#0D1D3A", "#0D1D3A");
   ctx.fillStyle = "#34D399";
   ctx.font = "bold 16px sans-serif";
-  ctx.fillText("CERTIFICADO CRIPTOGRÁFICO SHA-256 & AVISO DE PRECIO PROMEDIO REFERENCIAL", 86, 938);
+  ctx.fillText("TRAZABILIDAD CRIPTOGRÁFICA SHA-256 & AVISO DE PRECIO PROMEDIO REFERENCIAL", 86, 938);
   ctx.fillStyle = "#FFFFFF";
   ctx.font = "15px monospace";
   ctx.fillText(`SHA-256: ${res.integrity_hash}`, 86, 972);
@@ -269,17 +270,23 @@ function buildQuoteCanvas(res: IncotermFullQuoteResponse): HTMLCanvasElement {
 
 const PhysicalIncotermFlow: React.FC<PhysicalIncotermFlowProps> = ({ asset, onSwitchToPapers }) => {
   const { darkMode } = useTheme();
+  const { lang } = useLanguage();
 
   // Progressive 4-Step Wizard State (Results hidden until Step 4 is explicitly confirmed!)
   const [activeStep, setActiveStep] = useState<1 | 2 | 3 | 4>(1);
   const [showAllSteps, setShowAllSteps] = useState(false);
   const [isQuoteUnlocked, setIsQuoteUnlocked] = useState(false);
 
-  // Official Read-Only Assay Report State (populated from FuelTrack backend reports)
+  // Bilingual Referential Report State (auto-follows active page language ES/EN with manual override)
+  const [reportLang, setReportLang] = useState<"es" | "en">(lang);
   const [assayData, setAssayData] = useState<AssayDatasheet | null>(null);
   const [assayLoading, setAssayLoading] = useState(false);
   const [assayModalOpen, setAssayModalOpen] = useState(false);
   const [assayTab, setAssayTab] = useState<"pdf" | "data">("pdf");
+
+  useEffect(() => {
+    setReportLang(lang);
+  }, [lang]);
 
   // Step 2: Incoterm + Producing State + Origin Facility (State starts empty per ArgusFK_2 flow!)
   const [incoterm, setIncoterm] = useState<IncotermRule>("FOB");
@@ -346,8 +353,22 @@ const PhysicalIncotermFlow: React.FC<PhysicalIncotermFlowProps> = ({ asset, onSw
         if (active) setLoadingOrigins(false);
       });
 
+    return () => {
+      active = false;
+    };
+  }, [asset.symbol, asset.is_physical_eligible, asset.unit]);
+
+  // Re-fetch referential datasheet when symbol, origin facility, incoterm, or report language changes
+  useEffect(() => {
+    if (!asset.is_physical_eligible) return;
+    let active = true;
     setAssayLoading(true);
-    fetchAssayDatasheet({ symbol: asset.symbol })
+    fetchAssayDatasheet({
+      symbol: asset.symbol,
+      origin_id: selectedOriginId || undefined,
+      incoterm,
+      lang: reportLang,
+    })
       .then((ds) => {
         if (active) setAssayData(ds);
       })
@@ -357,30 +378,35 @@ const PhysicalIncotermFlow: React.FC<PhysicalIncotermFlowProps> = ({ asset, onSw
       .finally(() => {
         if (active) setAssayLoading(false);
       });
-
     return () => {
       active = false;
     };
-  }, [asset.symbol, asset.is_physical_eligible, asset.unit]);
+  }, [asset.symbol, asset.is_physical_eligible, selectedOriginId, incoterm, reportLang]);
 
-  // Extract official read-only °API and %S from ASTM report if present, falling back cleanly to asset metadata
+  // Extract referential read-only specs dynamically (Gas HHV/CH4, NGL Purity/SG, or Crude API/Sulfur)
   const officialSpecs = useMemo(() => {
-    let apiText = asset.api_gravity !== null ? `${asset.api_gravity}° API` : "Según Reporte Lote";
-    let sulfurText = asset.sulfur_pct !== null ? `${asset.sulfur_pct}% S` : "Según Reporte Lote";
-    if (assayData?.astm_standards) {
-      for (const st of assayData.astm_standards) {
-        const prop = (st.property || "").toLowerCase();
-        if (prop.includes("api") && st.result) apiText = st.result;
-        if ((prop.includes("sulfur") || prop.includes("azufre")) && st.result) sulfurText = st.result;
-      }
-    }
+    const kpis = assayData?.summary_kpis || [];
+    const primaryLabel = kpis[0]?.label || "DENSIDAD °API (REF.)";
+    const primaryVal =
+      kpis[0]?.value || (asset.api_gravity !== null ? `${asset.api_gravity}° API` : "Según Reporte Ref.");
+    const secondaryLabel = kpis[1]?.label || "AZUFRE % S (REF.)";
+    const secondaryVal =
+      kpis[1]?.value || (asset.sulfur_pct !== null ? `${asset.sulfur_pct}% S` : "Según Reporte Ref.");
     return {
-      apiText,
-      sulfurText,
-      batchNumber: assayData?.batch_number || "LOTE AUDITADO FUELTRACK",
-      lab: assayData?.laboratory || "Laboratorio Certificado Refinería",
+      primaryLabel,
+      primaryVal,
+      secondaryLabel,
+      secondaryVal,
+      apiText: primaryVal,
+      sulfurText: secondaryVal,
+      batchNumber: assayData?.batch_number || `REF-${asset.symbol}`,
+      facility: assayData?.refinery_or_terminal || asset.basin_hub || "Hub de Referencia FuelTrack",
+      reportTitle:
+        assayData?.report_title ||
+        `REPORTE REFERENCIAL DE ${(asset.basin_hub || asset.name || asset.symbol).toUpperCase()}`,
+      lab: assayData?.laboratory || "Referencial FuelTrack — Sujeto a Q&Q en carga",
     };
-  }, [asset.api_gravity, asset.sulfur_pct, assayData]);
+  }, [asset.api_gravity, asset.sulfur_pct, asset.symbol, asset.basin_hub, asset.name, assayData]);
 
   // Group origins by producing state
   const stateGroups = useMemo(() => {
@@ -519,7 +545,9 @@ const PhysicalIncotermFlow: React.FC<PhysicalIncotermFlowProps> = ({ asset, onSw
     ]
   );
 
-  const openReportModal = async (preferredTab: "pdf" | "data") => {
+  const openReportModal = async (preferredTab: "pdf" | "data", forcedLang?: "es" | "en") => {
+    const targetLang = forcedLang ?? reportLang;
+    if (forcedLang) setReportLang(forcedLang);
     setAssayTab(preferredTab);
     setAssayModalOpen(true);
     setAssayLoading(true);
@@ -528,6 +556,7 @@ const PhysicalIncotermFlow: React.FC<PhysicalIncotermFlowProps> = ({ asset, onSw
         symbol: asset.symbol,
         origin_id: selectedOriginId || undefined,
         incoterm,
+        lang: targetLang,
       });
       setAssayData(ds);
     } catch {
@@ -628,13 +657,24 @@ const PhysicalIncotermFlow: React.FC<PhysicalIncotermFlowProps> = ({ asset, onSw
     symbol: asset.symbol,
     origin_id: selectedOriginId || undefined,
     incoterm,
+    lang: reportLang,
   });
-  const pdfDownloadUrl = getAssayPdfUrl({
+  const pdfDownloadUrlEn = getAssayPdfUrl({
     symbol: asset.symbol,
     origin_id: selectedOriginId || undefined,
     incoterm,
     download: true,
+    lang: "en",
   });
+  const pdfDownloadUrlEs = getAssayPdfUrl({
+    symbol: asset.symbol,
+    origin_id: selectedOriginId || undefined,
+    incoterm,
+    download: true,
+    lang: "es",
+  });
+  const isReportEn = reportLang === "en";
+  const isUiEn = lang === "en";
 
   const resolvedDestText = customDestination.trim() || selectedZoneNode?.name || "Houston Ship Channel, Texas";
   const resolvedModeText = TRANSPORT_OPTIONS.find((t) => t.value === transportMode)?.label || transportMode;
@@ -653,8 +693,8 @@ const PhysicalIncotermFlow: React.FC<PhysicalIncotermFlowProps> = ({ asset, onSw
         <div className="flex items-start gap-2.5">
           <Info className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5" />
           <div>
-            <strong>Flujo FuelTrack Paso a Paso &amp; Precio Promedio de Envío:</strong> revisa los reportes oficiales de
-            calidad en el Paso 1, elige Incoterm y refinería en el Paso 2, define destino en el Paso 3 y desbloquea el{" "}
+            <strong>Flujo FuelTrack Paso a Paso &amp; Precio Promedio de Envío:</strong> revisa el reporte referencial de
+            la refinería o puerto en el Paso 1, elige Incoterm e instalación en el Paso 2, define destino en el Paso 3 y desbloquea el{" "}
             <strong>Precio Promedio Referencial + Mapa de Ruta</strong> al confirmar el Paso 4.
           </div>
         </div>
@@ -737,19 +777,19 @@ const PhysicalIncotermFlow: React.FC<PhysicalIncotermFlowProps> = ({ asset, onSw
             })}
           </div>
 
-          {/* STEP 1: Official Read-Only Density & Sulfur From FuelTrack Reports (NO editable fields!) */}
+          {/* STEP 1: Read-Only Referential Specs From Live FuelTrack Hub/Refinery Reports */}
           {(showAllSteps || activeStep === 1) && (
             <div className="space-y-3">
               <div className="flex items-center justify-between gap-2">
                 <h4 className={`text-xs font-extrabold uppercase tracking-wider ${darkMode ? "text-gray-200" : "text-[#0D1D3A]"}`}>
-                  Paso 1 · Commodity &amp; Reportes Oficiales
+                  Paso 1 · Commodity &amp; Reporte Referencial
                 </h4>
                 <span className="font-mono text-[10px] font-bold px-2 py-0.5 rounded bg-red-600/10 text-red-600 dark:text-red-400">
                   {asset.symbol}
                 </span>
               </div>
 
-              {/* Official Assay & Lock Box */}
+              {/* Referential Spec & Lock Box */}
               <div
                 className={`p-4 rounded-xl border space-y-3 ${
                   darkMode ? "bg-gray-900/60 border-gray-700" : "bg-slate-50/90 border-[#EAECEF]"
@@ -757,44 +797,48 @@ const PhysicalIncotermFlow: React.FC<PhysicalIncotermFlowProps> = ({ asset, onSw
               >
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex items-center gap-1.5 text-xs font-bold">
-                    <FlaskConical className="w-4 h-4 text-red-600" />
-                    <span>Ficha Técnica / Assay Oficial de Refinería</span>
+                    <FlaskConical className="w-4 h-4 text-red-600 shrink-0" />
+                    <span className="line-clamp-2">{officialSpecs.reportTitle}</span>
                   </div>
-                  <span className="inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-500/12 text-emerald-700 dark:text-emerald-300">
+                  <span className="inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-700 dark:text-amber-300">
                     <Lock className="w-3 h-3" />
-                    <span>No Modificable</span>
+                    <span>Solo Lectura · Referencial</span>
                   </span>
+                </div>
+
+                <div className={`text-[11px] px-2.5 py-1.5 rounded-lg border ${darkMode ? "bg-amber-500/10 border-amber-500/25 text-amber-200" : "bg-amber-50 border-amber-200 text-amber-900"}`}>
+                  <strong>Origen de Referencia:</strong> {officialSpecs.facility} · Sujeto a ensayo de laboratorio (Q&amp;Q) al despacho.
                 </div>
 
                 <div className="grid grid-cols-2 gap-2.5 text-xs">
                   <div className={`p-3 rounded-xl border ${darkMode ? "bg-gray-800 border-gray-700" : "bg-white border-slate-200"}`}>
                     <div className={`text-[10px] font-bold uppercase ${darkMode ? "text-gray-400" : "text-[#646E82]"}`}>
-                      Densidad °API (Reporte)
+                      {officialSpecs.primaryLabel}
                     </div>
-                    <div className={`text-base font-extrabold tabular-nums mt-0.5 ${darkMode ? "text-white" : "text-[#0D1D3A]"}`}>
-                      {officialSpecs.apiText}
+                    <div className={`text-sm font-extrabold tabular-nums mt-0.5 ${darkMode ? "text-white" : "text-[#0D1D3A]"}`}>
+                      {officialSpecs.primaryVal}
                     </div>
                   </div>
                   <div className={`p-3 rounded-xl border ${darkMode ? "bg-gray-800 border-gray-700" : "bg-white border-slate-200"}`}>
                     <div className={`text-[10px] font-bold uppercase ${darkMode ? "text-gray-400" : "text-[#646E82]"}`}>
-                      Azufre % S (Reporte)
+                      {officialSpecs.secondaryLabel}
                     </div>
-                    <div className={`text-base font-extrabold tabular-nums mt-0.5 ${darkMode ? "text-white" : "text-[#0D1D3A]"}`}>
-                      {officialSpecs.sulfurText}
+                    <div className={`text-sm font-extrabold tabular-nums mt-0.5 ${darkMode ? "text-white" : "text-[#0D1D3A]"}`}>
+                      {officialSpecs.secondaryVal}
                     </div>
                   </div>
                 </div>
 
                 <div className={`text-[11px] flex flex-wrap items-center justify-between gap-2 ${darkMode ? "text-gray-400" : "text-[#646E82]"}`}>
                   <span>
-                    <strong>Lote:</strong> {officialSpecs.batchNumber}
+                    <strong>ID Ref.:</strong> {officialSpecs.batchNumber}
                   </span>
                   <span>
                     <strong>Base FuelTrack:</strong> {formatMarketPrice(asset.price, asset.unit)} {asset.unit}
                   </span>
                 </div>
 
-                {/* Consult Official Reports Buttons */}
+                {/* Consult Referential Reports Buttons */}
                 <div className="grid grid-cols-2 gap-2 pt-1">
                   <button
                     type="button"
@@ -806,16 +850,40 @@ const PhysicalIncotermFlow: React.FC<PhysicalIncotermFlowProps> = ({ asset, onSw
                     }`}
                   >
                     <FileCheck2 className="w-3.5 h-3.5 text-red-600" />
-                    <span>Ficha ASTM</span>
+                    <span>Ficha Referencial</span>
                   </button>
                   <button
                     type="button"
                     onClick={() => openReportModal("pdf")}
-                    className="py-2 px-3 rounded-xl border border-emerald-500/35 bg-emerald-500/12 hover:bg-emerald-500/20 text-emerald-700 dark:text-emerald-300 text-[11px] font-bold flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
+                    className="py-2 px-3 rounded-xl border border-amber-500/40 bg-amber-500/12 hover:bg-amber-500/20 text-amber-800 dark:text-amber-300 text-[11px] font-bold flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
                   >
                     <FileText className="w-3.5 h-3.5" />
-                    <span>Reporte PDF Oficial</span>
+                    <span>{isUiEn ? "Referential PDF Report" : "Reporte Referencial PDF"}</span>
                   </button>
+                </div>
+
+                {/* Quick Bilingual Download Links (Auto-detected primary + secondary language) */}
+                <div className="flex flex-wrap items-center justify-between gap-2 text-[10px] pt-0.5">
+                  <span className={darkMode ? "text-gray-400" : "text-[#646E82]"}>
+                    {isUiEn ? "Download PDF:" : "Descargar PDF:"}
+                  </span>
+                  <div className="flex items-center gap-2">
+                    <a
+                      href={isUiEn ? pdfDownloadUrlEn : pdfDownloadUrlEs}
+                      download={isUiEn ? `Referential_Report_${asset.symbol}_EN.pdf` : `Reporte_Referencial_${asset.symbol}_ES.pdf`}
+                      className="font-bold text-emerald-700 dark:text-emerald-300 hover:underline"
+                    >
+                      {isUiEn ? "English (Primary)" : "Español (Actual)"}
+                    </a>
+                    <span className="opacity-40">&bull;</span>
+                    <a
+                      href={isUiEn ? pdfDownloadUrlEs : pdfDownloadUrlEn}
+                      download={isUiEn ? `Reporte_Referencial_${asset.symbol}_ES.pdf` : `Referential_Report_${asset.symbol}_EN.pdf`}
+                      className="font-bold text-amber-700 dark:text-amber-300 hover:underline"
+                    >
+                      {isUiEn ? "Español (ES)" : "English (EN)"}
+                    </a>
+                  </div>
                 </div>
               </div>
 
@@ -1203,7 +1271,7 @@ const PhysicalIncotermFlow: React.FC<PhysicalIncotermFlowProps> = ({ asset, onSw
                   </div>
                 </div>
                 <div className={`pt-2 border-t text-[10px] flex justify-between ${darkMode ? "border-gray-700 text-gray-400" : "border-slate-200 text-[#646E82]"}`}>
-                  <span>Calidad Oficial Reporte:</span>
+                  <span>Referencia Técnica:</span>
                   <strong className={darkMode ? "text-gray-200" : "text-[#0D1D3A]"}>
                     {officialSpecs.apiText} · {officialSpecs.sulfurText}
                   </strong>
@@ -1270,9 +1338,9 @@ const PhysicalIncotermFlow: React.FC<PhysicalIncotermFlowProps> = ({ asset, onSw
                 key="incoterm-loading"
                 variant="panel"
                 title={`Calculando Precio Promedio de Envío · ${asset.symbol}`}
-                subtitle="Validando especificaciones oficiales de refinería, trazando ruta geodésica y liquidando Incoterm 2020..."
+                subtitle="Validando parámetros referenciales de refinería/puerto, trazando ruta geodésica y liquidando Incoterm 2020..."
                 steps={[
-                  "Reporte Oficial °API/%S",
+                  "Referencia de Calidad",
                   "Mapa Cartográfico & Flete",
                   "Precio Promedio & SHA-256",
                 ]}
@@ -1312,7 +1380,7 @@ const PhysicalIncotermFlow: React.FC<PhysicalIncotermFlowProps> = ({ asset, onSw
                       {
                         step: 1 as const,
                         done: true,
-                        title: "Paso 1 · Commodity y Reporte Oficial (No Modificable)",
+                        title: "Paso 1 · Commodity y Reporte Referencial (Solo Lectura)",
                         val: `${asset.symbol} · ${asset.name} (${officialSpecs.apiText} · ${officialSpecs.sulfurText})`,
                         action: "Consultar",
                       },
@@ -1542,7 +1610,7 @@ const PhysicalIncotermFlow: React.FC<PhysicalIncotermFlowProps> = ({ asset, onSw
                             { label: "Recargo Combustible FSC FuelTrack", val: fscVal },
                             { label: "Tarifa Terminal de Recepción en Destino", val: termVal },
                             { label: "Seguro de Travesía & Merma API MPMS", val: insVal + shrinkVal },
-                            { label: "Ajuste por Calidad (°API / % Azufre Oficial)", val: qualVal },
+                            { label: "Ajuste por Calidad (Referencia FuelTrack)", val: qualVal },
                             { label: "Descuento por Volumen Mayorista", val: discVal },
                             { label: "Subtotal Entregado Ex-Tax", val: subExTax, bold: true },
                             { label: `Impuestos Jurisdicción (${dv.tax_jurisdiction?.jurisdiction_name || q.zone_country || "Destino"})`, val: taxVal },
@@ -1584,7 +1652,7 @@ const PhysicalIncotermFlow: React.FC<PhysicalIncotermFlowProps> = ({ asset, onSw
         </div>
       </div>
 
-      {/* Official Refinery Reports Modal (2 Tabs: Official Batch PDF Viewer + ASTM Datasheet & TBP Cuts) */}
+      {/* Referential Terminal/Refinery Reports Modal (2 Tabs: Referential PDF Viewer + Live Spec Breakdown) */}
       <AnimatePresence>
         {assayModalOpen && (
           <motion.div
@@ -1605,20 +1673,47 @@ const PhysicalIncotermFlow: React.FC<PhysicalIncotermFlowProps> = ({ asset, onSw
             >
               <div className={`px-5 py-4 border-b flex flex-wrap items-center justify-between gap-3 ${darkMode ? "border-gray-700" : "border-[#EAECEF]"}`}>
                 <div className="flex items-center gap-2.5">
-                  <div className="w-9 h-9 rounded-xl bg-red-600/12 text-red-600 flex items-center justify-center">
+                  <div className="w-9 h-9 rounded-xl bg-amber-500/15 text-amber-600 flex items-center justify-center shrink-0">
                     <FileCheck2 className="w-5 h-5" />
                   </div>
                   <div>
                     <h3 className="text-sm sm:text-base font-extrabold">
-                      Reportes Oficiales de Refinería &amp; Assay — {asset.symbol}
+                      {officialSpecs.reportTitle}
                     </h3>
                     <p className={`text-[11px] ${darkMode ? "text-gray-400" : "text-[#646E82]"}`}>
-                      {assayData ? `${assayData.refinery_or_terminal} · Lote ${assayData.batch_number}` : asset.name}
+                      {assayData
+                        ? `${assayData.refinery_or_terminal} · ${assayData.batch_number}`
+                        : `${asset.symbol} · ${asset.name}`}
                     </p>
                   </div>
                 </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  {/* Language Switcher ES | EN */}
+                  <div
+                    className={`inline-flex p-0.5 rounded-xl border text-[11px] font-extrabold ${
+                      darkMode ? "bg-gray-800 border-gray-700" : "bg-slate-100 border-slate-200"
+                    }`}
+                  >
+                    <button
+                      type="button"
+                      onClick={() => setReportLang("es")}
+                      className={`px-2.5 py-1.5 rounded-lg transition-colors cursor-pointer ${
+                        reportLang === "es" ? "bg-[#0D1D3A] text-white" : darkMode ? "text-gray-300" : "text-[#646E82]"
+                      }`}
+                    >
+                      ES
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setReportLang("en")}
+                      className={`px-2.5 py-1.5 rounded-lg transition-colors cursor-pointer ${
+                        reportLang === "en" ? "bg-[#0D1D3A] text-white" : darkMode ? "text-gray-300" : "text-[#646E82]"
+                      }`}
+                    >
+                      EN
+                    </button>
+                  </div>
 
-                <div className="flex items-center gap-2">
                   <div
                     className={`inline-flex p-0.5 rounded-xl border text-xs font-bold ${
                       darkMode ? "bg-gray-800 border-gray-700" : "bg-slate-100 border-slate-200"
@@ -1631,7 +1726,7 @@ const PhysicalIncotermFlow: React.FC<PhysicalIncotermFlowProps> = ({ asset, onSw
                         assayTab === "pdf" ? "bg-red-600 text-white" : darkMode ? "text-gray-300" : "text-[#646E82]"
                       }`}
                     >
-                      Visor PDF Oficial
+                      {isReportEn ? "Referential PDF" : "Visor PDF Referencial"}
                     </button>
                     <button
                       type="button"
@@ -1640,7 +1735,7 @@ const PhysicalIncotermFlow: React.FC<PhysicalIncotermFlowProps> = ({ asset, onSw
                         assayTab === "data" ? "bg-[#0D1D3A] dark:bg-red-600 text-white" : darkMode ? "text-gray-300" : "text-[#646E82]"
                       }`}
                     >
-                      Datos ASTM &amp; Cortes TBP
+                      {isReportEn ? "Technical Specs" : "Datos Técnicos"}
                     </button>
                   </div>
                   <button
@@ -1654,20 +1749,55 @@ const PhysicalIncotermFlow: React.FC<PhysicalIncotermFlowProps> = ({ asset, onSw
               </div>
 
               <div className="p-5 overflow-y-auto space-y-4 text-xs flex-1">
+                {assayData?.disclaimer && (
+                  <div
+                    className={`p-3 rounded-xl border text-[11px] leading-relaxed ${
+                      darkMode
+                        ? "bg-amber-500/10 border-amber-500/30 text-amber-200"
+                        : "bg-amber-50 border-amber-200 text-amber-950"
+                    }`}
+                  >
+                    <strong>{isReportEn ? "Referential Notice (Non-Certified):" : "Aviso de Referencia (No Certificado):"}</strong>{" "}
+                    {assayData.disclaimer}
+                  </div>
+                )}
+
                 {assayTab === "pdf" ? (
                   <div className="flex flex-col gap-3">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <span className={`text-[11px] ${darkMode ? "text-gray-400" : "text-[#646E82]"}`}>
-                        Documento PDF oficial emitido por FuelTrack Refinery Assay Engine (Solo Lectura).
+                        {isReportEn
+                          ? `Live FuelTrack referential technical report for ${officialSpecs.facility} (Read-Only · ${reportLang.toUpperCase()}).`
+                          : `Reporte técnico referencial en vivo FuelTrack para ${officialSpecs.facility} (Solo Lectura · ${reportLang.toUpperCase()}).`}
                       </span>
-                      <div className="flex items-center gap-2">
+                      <div className="flex flex-wrap items-center gap-2">
                         <a
-                          href={pdfDownloadUrl}
-                          download={`Assay_${asset.symbol}.pdf`}
+                          href={isUiEn ? pdfDownloadUrlEn : pdfDownloadUrlEs}
+                          download={
+                            isUiEn
+                              ? `Referential_Report_${asset.symbol}_EN.pdf`
+                              : `Reporte_Referencial_${asset.symbol}_ES.pdf`
+                          }
                           className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold"
                         >
                           <FileDown className="w-3.5 h-3.5" />
-                          <span>Descargar PDF</span>
+                          <span>{isUiEn ? "Download PDF (EN)" : "Descargar PDF (ES)"}</span>
+                        </a>
+                        <a
+                          href={isUiEn ? pdfDownloadUrlEs : pdfDownloadUrlEn}
+                          download={
+                            isUiEn
+                              ? `Reporte_Referencial_${asset.symbol}_ES.pdf`
+                              : `Referential_Report_${asset.symbol}_EN.pdf`
+                          }
+                          className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border font-bold ${
+                            darkMode
+                              ? "border-amber-500/40 bg-amber-500/12 text-amber-200 hover:bg-amber-500/20"
+                              : "border-amber-300 bg-amber-50 text-amber-900 hover:bg-amber-100"
+                          }`}
+                        >
+                          <FileDown className="w-3.5 h-3.5" />
+                          <span>{isUiEn ? "Descargar en Español (ES)" : "Download in English (EN)"}</span>
                         </a>
                         <a
                           href={pdfUrl}
@@ -1678,12 +1808,13 @@ const PhysicalIncotermFlow: React.FC<PhysicalIncotermFlowProps> = ({ asset, onSw
                           }`}
                         >
                           <ExternalLink className="w-3.5 h-3.5" />
-                          <span>Abrir en Nueva Pestaña</span>
+                          <span>{isReportEn ? "Open Tab" : "Abrir Pestaña"}</span>
                         </a>
                       </div>
                     </div>
                     <iframe
-                      title={`Assay PDF ${asset.symbol}`}
+                      key={`${asset.symbol}-${selectedOriginId}-${reportLang}`}
+                      title={`Referential Report PDF ${asset.symbol} (${reportLang.toUpperCase()})`}
                       src={pdfUrl}
                       className={`w-full h-[62vh] min-h-[420px] rounded-xl border ${
                         darkMode ? "border-gray-700 bg-gray-950" : "border-slate-200 bg-slate-50"
@@ -1693,46 +1824,66 @@ const PhysicalIncotermFlow: React.FC<PhysicalIncotermFlowProps> = ({ asset, onSw
                 ) : assayLoading ? (
                   <HsoLoadingOverlay
                     variant="panel"
-                    title="Cargando Reporte Oficial ASTM"
-                    subtitle="Consultando ficha técnica y cortes de destilación TBP..."
-                    steps={["Certificado Terminal", "Normas ASTM", "Sello SHA-256"]}
+                    title={isReportEn ? "Loading Live Referential Report" : "Cargando Reporte Referencial en Vivo"}
+                    subtitle={
+                      isReportEn
+                        ? "Fetching terminal/refinery technical parameters and live FuelTrack timestamp..."
+                        : "Consultando parámetros técnicos por refinería/puerto y actualización FuelTrack..."
+                    }
+                    steps={
+                      isReportEn
+                        ? ["Refinery / Port", "Tech Standards", "SHA-256 Hash"]
+                        : ["Refinería / Puerto", "Normas Técnicas", "Hash SHA-256"]
+                    }
                     activeStep={1}
                   />
                 ) : !assayData ? (
                   <div className="p-8 text-center text-slate-500">
-                    No se encontró ficha técnica ASTM extendida para {asset.symbol}.
+                    {isReportEn
+                      ? `Extended referential datasheet not available for ${asset.symbol}.`
+                      : `No se encontró ficha técnica referencial extendida para ${asset.symbol}.`}
                   </div>
                 ) : (
                   <>
                     <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                       <div className={`p-3 rounded-xl border ${darkMode ? "bg-gray-800 border-gray-700" : "bg-slate-50 border-[#EAECEF]"}`}>
-                        <div className="text-[10px] opacity-70 uppercase font-bold">Laboratorio Certificador</div>
-                        <div className="font-bold mt-0.5">{assayData.laboratory}</div>
+                        <div className="text-[10px] opacity-70 uppercase font-bold">
+                          {isReportEn ? "Reference Refinery / Port" : "Refinería / Puerto de Referencia"}
+                        </div>
+                        <div className="font-bold mt-0.5">{assayData.refinery_or_terminal}</div>
                       </div>
                       <div className={`p-3 rounded-xl border ${darkMode ? "bg-gray-800 border-gray-700" : "bg-slate-50 border-[#EAECEF]"}`}>
-                        <div className="text-[10px] opacity-70 uppercase font-bold">Lote &amp; Fecha Muestreo</div>
+                        <div className="text-[10px] opacity-70 uppercase font-bold">
+                          {isReportEn ? "Ref. ID & FuelTrack Live Feed" : "ID Ref. & Actualización FuelTrack"}
+                        </div>
                         <div className="font-bold mt-0.5">
                           {assayData.batch_number} &bull; {assayData.sample_date}
                         </div>
                       </div>
                       <div className={`p-3 rounded-xl border ${darkMode ? "bg-gray-800 border-gray-700" : "bg-slate-50 border-[#EAECEF]"}`}>
-                        <div className="text-[10px] opacity-70 uppercase font-bold">Sello SHA-256</div>
-                        <div className="font-mono text-[10px] mt-0.5 truncate">{assayData.assay_sha256}</div>
+                        <div className="text-[10px] opacity-70 uppercase font-bold">
+                          {isReportEn ? "Validation Status" : "Estado de Validación"}
+                        </div>
+                        <div className="font-bold text-amber-700 dark:text-amber-300 mt-0.5">
+                          {assayData.validation_status || (isReportEn ? "Referential · Pending Q&Q" : "Referencial · Pendiente Q&Q")}
+                        </div>
                       </div>
                     </div>
 
                     {assayData.astm_standards?.length > 0 && (
                       <div>
-                        <h4 className="font-extrabold uppercase text-[11px] mb-2">Estándares de Calidad ASTM</h4>
+                        <h4 className="font-extrabold uppercase text-[11px] mb-2">
+                          {isReportEn ? "Referential Physicochemical Parameters" : "Parámetros Fisicoquímicos Referenciales"}
+                        </h4>
                         <div className="overflow-x-auto rounded-xl border border-slate-200 dark:border-gray-700">
                           <table className="w-full text-left border-collapse">
                             <thead className={darkMode ? "bg-gray-800" : "bg-slate-50"}>
                               <tr className="text-[10px] uppercase">
-                                <th className="py-2 px-3">Propiedad</th>
-                                <th className="py-2 px-3">Método</th>
-                                <th className="py-2 px-3">Especificación</th>
-                                <th className="py-2 px-3">Resultado</th>
-                                <th className="py-2 px-3">Estado</th>
+                                <th className="py-2 px-3">{isReportEn ? "Property" : "Propiedad"}</th>
+                                <th className="py-2 px-3">{isReportEn ? "Method" : "Método"}</th>
+                                <th className="py-2 px-3">{isReportEn ? "Base Spec" : "Especificación Base"}</th>
+                                <th className="py-2 px-3">{isReportEn ? "Referential Value" : "Valor Referencial"}</th>
+                                <th className="py-2 px-3">{isReportEn ? "Status" : "Condición"}</th>
                               </tr>
                             </thead>
                             <tbody className="divide-y divide-slate-100 dark:divide-gray-800">
@@ -1741,9 +1892,9 @@ const PhysicalIncotermFlow: React.FC<PhysicalIncotermFlowProps> = ({ asset, onSw
                                   <td className="py-2 px-3 font-semibold">{st.property}</td>
                                   <td className="py-2 px-3 font-mono">{st.method}</td>
                                   <td className="py-2 px-3">{st.specification}</td>
-                                  <td className="py-2 px-3 font-bold text-red-600 dark:text-red-400">{st.result}</td>
+                                  <td className="py-2 px-3 font-bold text-[#0D1D3A] dark:text-white">{st.result}</td>
                                   <td className="py-2 px-3">
-                                    <span className="px-2 py-0.5 rounded bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 font-bold text-[10px]">
+                                    <span className="px-2 py-0.5 rounded bg-amber-500/15 text-amber-700 dark:text-amber-300 font-bold text-[10px]">
                                       {st.status}
                                     </span>
                                   </td>
@@ -1755,36 +1906,66 @@ const PhysicalIncotermFlow: React.FC<PhysicalIncotermFlowProps> = ({ asset, onSw
                       </div>
                     )}
 
-                    {assayData.distillation_cuts?.length > 0 && (
+                    {(assayData.profile_rows && assayData.profile_rows.length > 0) ? (
                       <div>
-                        <h4 className="font-extrabold uppercase text-[11px] mb-2">Cortes de Destilación TBP</h4>
+                        <h4 className="font-extrabold uppercase text-[11px] mb-2">
+                          {assayData.profile_section_title || "Perfil Técnico Referencial"}
+                        </h4>
                         <div className="overflow-x-auto rounded-xl border border-slate-200 dark:border-gray-700">
                           <table className="w-full text-left border-collapse">
                             <thead className={darkMode ? "bg-gray-800" : "bg-slate-50"}>
                               <tr className="text-[10px] uppercase">
-                                <th className="py-2 px-3">Fracción</th>
-                                <th className="py-2 px-3">Rango Temp.</th>
-                                <th className="py-2 px-3 text-right">% Vol</th>
-                                <th className="py-2 px-3 text-right">% Peso</th>
+                                <th className="py-2 px-3">{assayData.profile_columns?.[0] || "Componente / Fracción"}</th>
+                                <th className="py-2 px-3">{assayData.profile_columns?.[1] || "Rango / Base"}</th>
+                                <th className="py-2 px-3 text-right">{assayData.profile_columns?.[2] || "Referencia"}</th>
+                                <th className="py-2 px-3 text-right">{assayData.profile_columns?.[3] || "Método / % Peso"}</th>
                               </tr>
                             </thead>
                             <tbody className="divide-y divide-slate-100 dark:divide-gray-800 tabular-nums">
-                              {assayData.distillation_cuts.map((c, idx) => (
-                                <tr key={`${c.fraction}-${idx}`}>
-                                  <td className="py-2 px-3 font-semibold">{c.fraction}</td>
-                                  <td className="py-2 px-3">{c.temp_range}</td>
-                                  <td className="py-2 px-3 text-right font-bold">
-                                    {c.yield_vol_pct !== undefined ? `${Number(c.yield_vol_pct).toFixed(1)}%` : "—"}
-                                  </td>
-                                  <td className="py-2 px-3 text-right">
-                                    {c.yield_wt_pct !== undefined ? `${Number(c.yield_wt_pct).toFixed(1)}%` : "—"}
-                                  </td>
+                              {assayData.profile_rows.map((pr, idx) => (
+                                <tr key={`${pr.col1}-${idx}`}>
+                                  <td className="py-2 px-3 font-semibold">{pr.col1}</td>
+                                  <td className="py-2 px-3">{pr.col2}</td>
+                                  <td className="py-2 px-3 text-right font-bold">{pr.col3}</td>
+                                  <td className="py-2 px-3 text-right">{pr.col4}</td>
                                 </tr>
                               ))}
                             </tbody>
                           </table>
                         </div>
                       </div>
+                    ) : (
+                      assayData.distillation_cuts?.length > 0 && (
+                        <div>
+                          <h4 className="font-extrabold uppercase text-[11px] mb-2">Perfil TBP Referencial Estimado</h4>
+                          <div className="overflow-x-auto rounded-xl border border-slate-200 dark:border-gray-700">
+                            <table className="w-full text-left border-collapse">
+                              <thead className={darkMode ? "bg-gray-800" : "bg-slate-50"}>
+                                <tr className="text-[10px] uppercase">
+                                  <th className="py-2 px-3">Fracción</th>
+                                  <th className="py-2 px-3">Rango Temp.</th>
+                                  <th className="py-2 px-3 text-right">% Vol</th>
+                                  <th className="py-2 px-3 text-right">% Peso</th>
+                                </tr>
+                              </thead>
+                              <tbody className="divide-y divide-slate-100 dark:divide-gray-800 tabular-nums">
+                                {assayData.distillation_cuts.map((c, idx) => (
+                                  <tr key={`${c.fraction}-${idx}`}>
+                                    <td className="py-2 px-3 font-semibold">{c.fraction}</td>
+                                    <td className="py-2 px-3">{c.temp_range}</td>
+                                    <td className="py-2 px-3 text-right font-bold">
+                                      {c.yield_vol_pct !== undefined ? `${Number(c.yield_vol_pct).toFixed(1)}%` : "—"}
+                                    </td>
+                                    <td className="py-2 px-3 text-right">
+                                      {c.yield_wt_pct !== undefined ? `${Number(c.yield_wt_pct).toFixed(1)}%` : "—"}
+                                    </td>
+                                  </tr>
+                                ))}
+                              </tbody>
+                            </table>
+                          </div>
+                        </div>
+                      )
                     )}
                   </>
                 )}

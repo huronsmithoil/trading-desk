@@ -13,6 +13,10 @@ from pydantic import BaseModel, Field
 from app.auth.rate_limit import check_rate_limit
 from app.config import settings
 from app.integrations.fueltrack.client import get_fueltrack_client
+from app.integrations.fueltrack.report_builder import (
+    build_referential_report,
+    render_referential_pdf,
+)
 
 router = APIRouter(prefix="/quotes", tags=["FuelTrack Quoting Engine"])
 
@@ -101,7 +105,7 @@ SHIPPING_DESTINATIONS: dict[str, dict[str, Any]] = {
     },
 }
 
-_LEGACY_PROVIDER_RE = re.compile(r"\b(?:EIA|DTN|FRED|Argus|Platts|Bloomberg)\b", re.IGNORECASE)
+_LEGACY_PROVIDER_RE = re.compile(r"\b(?:EIA|DTN|FRED|Argus|Platts|Bloomberg|S&P\s*Global|HSO\s*Trade)\b", re.IGNORECASE)
 
 
 def _sanitize_logistics_text(text: str) -> str:
@@ -684,14 +688,51 @@ def calculate_full_incoterm_quote(body: IncotermFullQuoteRequest, request: Reque
     }
 
 
+def _build_live_referential_report(
+    symbol: str,
+    origin_id: Optional[str] = None,
+    incoterm: Optional[str] = None,
+    lang: Literal["es", "en"] = "es",
+) -> dict[str, Any]:
+    ft = get_fueltrack_client()
+    snapshot = ft.get_markets_snapshot()
+    items = snapshot.get("items") or []
+    asset = next((x for x in items if x["symbol"].upper() == symbol.upper()), None)
+    if asset is None:
+        raise HTTPException(status_code=404, detail=f"Asset '{symbol}' not found in live FuelTrack catalog.")
+    if not asset.get("is_physical_eligible"):
+        raise HTTPException(
+            status_code=400,
+            detail="Los reportes técnicos referenciales aplican exclusivamente a corrientes Oil & Gas físicas.",
+        )
+
+    origins: list[dict[str, Any]] = []
+    try:
+        raw_origins = ft.get_product_origins(asset["symbol"])
+        if isinstance(raw_origins, dict) and isinstance(raw_origins.get("available_origins"), list):
+            origins = _scrub_upstream_obj(raw_origins["available_origins"])
+    except Exception:
+        origins = []
+
+    return build_referential_report(
+        asset=asset,
+        origins=origins,
+        origin_id=origin_id,
+        incoterm=incoterm,
+        lang=lang,
+    )
+
+
 @router.get("/incoterms/assay")
 def get_incoterm_assay_datasheet(
     symbol: str,
     request: Request,
+    response: Response,
     origin_id: Optional[str] = None,
     incoterm: Optional[str] = None,
+    lang: Literal["es", "en"] = "es",
 ) -> dict[str, Any]:
-    """Return official read-only refinery laboratory ASTM assay datasheet for a physical commodity."""
+    """Return live bilingual referential technical report datasheet for a physical commodity."""
     client_ip = request.client.host if request.client else "unknown"
     if not check_rate_limit(f"quote_assay:{client_ip}", max_attempts=60, window_seconds=60):
         raise HTTPException(status_code=429, detail="Rate limit exceeded.", headers={"Retry-After": "60"})
@@ -700,18 +741,16 @@ def get_incoterm_assay_datasheet(
     if not _SAFE_SYMBOL_RE.match(clean_sym):
         raise HTTPException(status_code=400, detail="Invalid symbol format.")
 
-    ft = get_fueltrack_client()
-    raw = ft.get_assay_datasheet(
-        commodity_id=clean_sym,
+    report = _build_live_referential_report(
+        symbol=clean_sym,
         origin_id=origin_id,
         incoterm=incoterm,
+        lang=lang,
     )
-    if not isinstance(raw, dict) or not isinstance(raw.get("datasheet"), dict):
-        raise HTTPException(status_code=404, detail=f"Assay datasheet not available for '{clean_sym}'.")
-
+    response.headers["Cache-Control"] = "no-store"
     return {
         "status": "OK",
-        "datasheet": _scrub_upstream_obj(raw["datasheet"]),
+        "datasheet": report,
     }
 
 
@@ -722,8 +761,9 @@ def get_incoterm_assay_pdf(
     origin_id: Optional[str] = None,
     incoterm: Optional[str] = None,
     download: bool = False,
+    lang: Literal["es", "en"] = "es",
 ) -> Response:
-    """Proxy official FuelTrack refinery batch assay PDF report for consultation or download."""
+    """Generate live FuelTrack Referential Report PDF (EN or ES) tied to the real refinery, port, or hub."""
     client_ip = request.client.host if request.client else "unknown"
     if not check_rate_limit(f"quote_assay_pdf:{client_ip}", max_attempts=60, window_seconds=60):
         raise HTTPException(status_code=429, detail="Rate limit exceeded.", headers={"Retry-After": "60"})
@@ -732,22 +772,22 @@ def get_incoterm_assay_pdf(
     if not _SAFE_SYMBOL_RE.match(clean_sym):
         raise HTTPException(status_code=400, detail="Invalid symbol format.")
 
-    ft = get_fueltrack_client()
-    pdf_bytes = ft.get_assay_pdf(
-        commodity_id=clean_sym,
+    report = _build_live_referential_report(
+        symbol=clean_sym,
         origin_id=origin_id,
         incoterm=incoterm,
+        lang=lang,
     )
-    if not pdf_bytes:
-        raise HTTPException(status_code=404, detail=f"Assay PDF report not available for '{clean_sym}'.")
-
+    pdf_bytes = render_referential_pdf(report)
     safe_name = re.sub(r"[^A-Za-z0-9._-]+", "_", clean_sym)
     disposition = "attachment" if download else "inline"
+    filename = f"Referential_Report_{safe_name}_EN.pdf" if lang == "en" else f"Reporte_Referencial_{safe_name}_ES.pdf"
     return Response(
         content=pdf_bytes,
         media_type="application/pdf",
         headers={
-            "Content-Disposition": f'{disposition}; filename="Assay_{safe_name}.pdf"',
+            "Content-Disposition": f'{disposition}; filename="{filename}"',
             "X-Content-Type-Options": "nosniff",
+            "Cache-Control": "no-store",
         },
     )

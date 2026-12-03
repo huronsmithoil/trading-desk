@@ -9,7 +9,6 @@ import {
   ChevronsLeft,
   ChevronsRight,
   DollarSign,
-  Droplets,
   FileText,
   GitBranch,
   Globe,
@@ -32,7 +31,7 @@ export type DashboardSectionKey =
   | "Dashboards"
   | "News"
   | "Market Price"
-  | "Oil & Gas Physical"
+  | "Trading"
   | "Due Diligence"
   | "Certificate of Analysis"
   | "Portfolio"
@@ -67,7 +66,6 @@ const SIDEBAR_GROUPS: SidebarGroup[] = [
   {
     label: "OPERATIONS",
     items: [
-      { key: "Oil & Gas Physical", label: "Oil & Gas Physical", Icon: Droplets },
       { key: "Due Diligence", label: "Due Diligence", Icon: CheckSquare },
     ],
   },

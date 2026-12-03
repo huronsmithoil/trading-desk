@@ -285,7 +285,7 @@ export const CommoditiesMarketsWidget: React.FC<DashboardWidgetSharedProps> = ({
     >
       <div
         className="flex justify-between items-center mb-4 cursor-pointer group shrink-0"
-        onClick={() => onNavigateSection("Oil & Gas Physical")}
+        onClick={() => onNavigateSection("Market Price")}
       >
         <div className="flex items-center gap-2 min-w-0">
           <h3 className={`text-sm font-bold tracking-wider uppercase truncate group-hover:text-red-600 transition-colors ${darkMode ? "text-gray-200" : "text-[#0D1D3A]"}`}>

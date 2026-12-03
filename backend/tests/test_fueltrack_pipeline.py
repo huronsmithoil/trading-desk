@@ -1300,12 +1300,201 @@ def test_real_historical_candles_unified_200_and_quoting_engine() -> None:
 
             assay_r = tc.get("/api/quotes/incoterms/assay?symbol=FT-CRU-WTI-CUSH")
             assert assay_r.status_code == 200
-            assert assay_r.json()["datasheet"]["batch_number"] == "BATCH-WTI-2026"
+            ds = assay_r.json()["datasheet"]
+            assert ds["is_referential"] is True
+            assert ds["batch_number"].startswith("REF-FT-CRU-WTI-CUSH-")
+            assert "Cushing" in ds["refinery_or_terminal"]
+            assert ds["report_title"].startswith("REPORTE REFERENCIAL DE ")
 
             pdf_r = tc.get("/api/quotes/incoterms/assay-pdf?symbol=FT-CRU-WTI-CUSH")
             assert pdf_r.status_code == 200
             assert pdf_r.headers.get("content-type") == "application/pdf"
             assert pdf_r.content.startswith(b"%PDF")
+    finally:
+        reset_fueltrack_client(None)
+        reset_rate_limits()
+
+
+def test_referential_reports_across_crude_gas_and_ngl() -> None:
+    """Verify Crude, Natural Gas, and NGL reports use real origin hubs, live specs, and zero fake certifications."""
+    import io
+    from pypdf import PdfReader
+
+    reset_rate_limits()
+
+    def _pdf_text(pdf_bytes: bytes) -> str:
+        reader = PdfReader(io.BytesIO(pdf_bytes))
+        raw = "\n".join((page.extract_text() or "") for page in reader.pages)
+        return " ".join(raw.split())
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        path = request.url.path
+        if path.endswith("/public/prices"):
+            return httpx.Response(200, json={"data": []})
+        if path.endswith("/logistics/physical-orders/sovereign-156"):
+            return httpx.Response(
+                200,
+                json={
+                    "data": [
+                        {
+                            "ft_code": "FT-CRU-WTI-CUSH",
+                            "name": "West Texas Intermediate Crude — Cushing Hub",
+                            "price": 85.75,
+                            "category": "Crude Oil",
+                            "api": 39.6,
+                            "sulfur_pct": 0.24,
+                            "basin_hub": "Cushing Hub, Oklahoma",
+                            "country": "United States",
+                            "unit": "USD/bbl",
+                            "source_timestamp": "2026-12-03T18:30:00+00:00",
+                        },
+                        {
+                            "ft_code": "FT-NG-HH-LA",
+                            "name": "Pipeline Dry Natural Gas — Henry Hub",
+                            "price": 3.513,
+                            "category": "Natural Gas & NGLs",
+                            "api": None,
+                            "sulfur_pct": 0.0005,
+                            "basin_hub": "Sabine Pipe Line Henry Hub, Erath, LA",
+                            "country": "United States",
+                            "unit": "USD/MMBtu",
+                            "source_timestamp": "2026-12-03T18:30:00+00:00",
+                        },
+                        {
+                            "ft_code": "FT-NGL-PROP-MB",
+                            "name": "Commercial Purity Propane HD-5 — Mont Belvieu",
+                            "price": 0.992,
+                            "category": "Natural Gas & NGLs",
+                            "api": 92.0,
+                            "sulfur_pct": 0.0005,
+                            "basin_hub": "Mont Belvieu Caverns & Fractionators, TX",
+                            "country": "United States",
+                            "unit": "USD/gal",
+                            "source_timestamp": "2026-12-03T18:30:00+00:00",
+                        },
+                    ]
+                },
+            )
+        if path.endswith("/logistics/product-origins"):
+            prod = request.url.params.get("product_id", "")
+            if prod == "FT-CRU-WTI-CUSH":
+                return httpx.Response(
+                    200,
+                    json={
+                        "available_origins": [
+                            {
+                                "id": "CUSHING_OK",
+                                "name": "Cushing NYMEX Hub Storage & Terminal (Oklahoma)",
+                                "state": "Oklahoma",
+                                "country": "USA",
+                                "facility_type": "Pipeline Hub (FCA)",
+                                "operator": "Enbridge, Enterprise Products, Plains All American",
+                            },
+                            {
+                                "id": "HOUSTON_MEH",
+                                "name": "Magellan East Houston Terminal (MEH)",
+                                "state": "Texas",
+                                "country": "USA",
+                                "facility_type": "FOB Marine Terminal",
+                                "operator": "ONEOK / Magellan Midstream",
+                            },
+                        ]
+                    },
+                )
+            return httpx.Response(200, json={"available_origins": []})
+        return httpx.Response(404, json={})
+
+    forbidden_phrases = (
+        "CERTIFICADO OFICIAL",
+        "OPERADOR CERTIFICADO",
+        "OPERADOR DE REFINER",
+        "DECLARACI",
+        "AUTENTICADO",
+        "CONFORME EN PLANTA",
+        "JEFE DE LABORATORIO",
+        "INSPECTOR AUTORIZADO",
+        "OFFICIAL CERTIFICATE",
+        "CERTIFIED OPERATOR",
+        "SWORN DECLARATION",
+        "Platts",
+        "S&P Global",
+        "Argus",
+        "Bloomberg",
+    )
+
+    client = _make_mock_client(handler)
+    reset_fueltrack_client(client)
+    try:
+        app = create_app()
+        with TestClient(app) as tc:
+            # 1. Natural Gas must NEVER show °API, 40.0°, Naphtha, or Crude distillation cuts
+            ng_json = tc.get("/api/quotes/incoterms/assay?symbol=FT-NG-HH-LA").json()["datasheet"]
+            assert ng_json["commodity_class"] == "NATURAL_GAS"
+            assert ng_json["is_referential"] is True
+            assert "SABINE PIPE LINE HENRY HUB, ERATH, LA" in ng_json["report_title"]
+            assert ng_json["distillation_cuts"] == []
+            assert "api_gravity" not in ng_json["properties"]
+            assert any("Metano" in row["col1"] for row in ng_json["profile_rows"])
+
+            ng_pdf_r = tc.get("/api/quotes/incoterms/assay-pdf?symbol=FT-NG-HH-LA")
+            assert ng_pdf_r.status_code == 200
+            ng_txt = _pdf_text(ng_pdf_r.content)
+            assert "REPORTE REFERENCIAL DE SABINE PIPE LINE HENRY HUB" in ng_txt
+            assert "SIN VALOR DE CERTIFICADO DE LABORATORIO" in ng_txt
+            assert "1,028 BTU/scf" in ng_txt
+            assert "°API" not in ng_txt
+            assert "40.0" not in ng_txt
+            assert "Nafta" not in ng_txt
+            assert "Q&Q;" not in ng_txt
+            for bad in forbidden_phrases:
+                assert bad.lower() not in ng_txt.lower(), f"Forbidden phrase '{bad}' found in Natural Gas PDF"
+
+            # 2. Propane HD-5 NGL must show GPA 2140 Specific Gravity & Propane purity, NOT 92.0°/40.0° API or crude cuts
+            ngl_json = tc.get("/api/quotes/incoterms/assay?symbol=FT-NGL-PROP-MB").json()["datasheet"]
+            assert ngl_json["commodity_class"] == "NGL"
+            assert "MONT BELVIEU CAVERNS & FRACTIONATORS, TX" in ngl_json["report_title"]
+            assert ngl_json["distillation_cuts"] == []
+            ngl_pdf_txt = _pdf_text(tc.get("/api/quotes/incoterms/assay-pdf?symbol=FT-NGL-PROP-MB").content)
+            assert "REPORTE REFERENCIAL DE MONT BELVIEU" in ngl_pdf_txt
+            assert "0.508" in ngl_pdf_txt
+            assert "92.0° API" not in ngl_pdf_txt and "40.0° API" not in ngl_pdf_txt
+
+            # 3. Crude Oil WTI with explicit origin_id must update report title to that exact terminal
+            wti_meh = tc.get("/api/quotes/incoterms/assay?symbol=FT-CRU-WTI-CUSH&origin_id=HOUSTON_MEH").json()["datasheet"]
+            assert wti_meh["commodity_class"] == "CRUDE_OIL"
+            assert "MAGELLAN EAST HOUSTON TERMINAL (MEH)" in wti_meh["report_title"]
+            assert wti_meh["operating_company"] == "ONEOK / Magellan Midstream"
+            assert wti_meh["properties"]["api_gravity"] == 39.6
+            wti_pdf_txt = _pdf_text(tc.get("/api/quotes/incoterms/assay-pdf?symbol=FT-CRU-WTI-CUSH&origin_id=HOUSTON_MEH").content)
+            assert "REPORTE REFERENCIAL DE MAGELLAN EAST HOUSTON TERMINAL" in wti_pdf_txt
+            assert "39.6° API" in wti_pdf_txt
+
+            # 4. English (lang=en) must translate all headers, specs, KPIs, and filename cleanly
+            ng_en = tc.get("/api/quotes/incoterms/assay?symbol=FT-NG-HH-LA&lang=en").json()["datasheet"]
+            assert ng_en["language"] == "en"
+            assert ng_en["document_type"] == "REFERENTIAL TECHNICAL REPORT"
+            assert ng_en["report_title"].startswith("REFERENTIAL REPORT — SABINE PIPE LINE HENRY HUB")
+            assert any("Methane (CH4)" in row["col1"] for row in ng_en["profile_rows"])
+            assert ng_en["astm_standards"][0]["status"] == "REFERENTIAL"
+
+            ng_en_pdf_r = tc.get("/api/quotes/incoterms/assay-pdf?symbol=FT-NG-HH-LA&lang=en&download=true")
+            assert ng_en_pdf_r.status_code == 200
+            assert "Referential_Report_FT-NG-HH-LA_EN.pdf" in ng_en_pdf_r.headers.get("content-disposition", "")
+            ng_en_txt = _pdf_text(ng_en_pdf_r.content)
+            assert "REFERENTIAL REPORT — SABINE PIPE LINE HENRY HUB" in ng_en_txt or "REFERENTIAL REPORT - SABINE PIPE LINE HENRY HUB" in ng_en_txt
+            assert "NO VALUE AS A LABORATORY CERTIFICATE" in ng_en_txt
+            assert "Methane (CH4)" in ng_en_txt
+            assert "°API" not in ng_en_txt
+            assert "Q&Q;" not in ng_en_txt
+            for bad in forbidden_phrases:
+                assert bad.lower() not in ng_en_txt.lower(), f"Forbidden phrase '{bad}' found in EN Gas PDF"
+
+            wti_en_pdf_txt = _pdf_text(
+                tc.get("/api/quotes/incoterms/assay-pdf?symbol=FT-CRU-WTI-CUSH&origin_id=HOUSTON_MEH&lang=en").content
+            )
+            assert "Light Sweet Crude" in wti_en_pdf_txt
+            assert "REFERENTIAL PHYSICOCHEMICAL PARAMETERS" in wti_en_pdf_txt
+            assert "39.6° API" in wti_en_pdf_txt
     finally:
         reset_fueltrack_client(None)
         reset_rate_limits()

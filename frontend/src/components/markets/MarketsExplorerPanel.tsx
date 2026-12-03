@@ -30,6 +30,7 @@ interface MarketsExplorerPanelProps {
   subtitle: string;
   askMarketMode?: boolean;
   onSelectForChart: (item: MarketItem) => void;
+  onOpenInTrading?: (item: MarketItem) => void;
 }
 
 const MarketsExplorerPanel: React.FC<MarketsExplorerPanelProps> = ({
@@ -38,6 +39,7 @@ const MarketsExplorerPanel: React.FC<MarketsExplorerPanelProps> = ({
   subtitle,
   askMarketMode = false,
   onSelectForChart,
+  onOpenInTrading,
 }) => {
   const { darkMode } = useTheme();
   const { isFavorite, toggleFavorite } = useMarketFavorites();
@@ -117,6 +119,7 @@ const MarketsExplorerPanel: React.FC<MarketsExplorerPanelProps> = ({
         onBack={() => setIsolatedAsset(null)}
         onSelectAsset={(nextItem) => isolateCommodity(nextItem)}
         onOpenInHome={onSelectForChart}
+        onOpenInTrading={onOpenInTrading || onSelectForChart}
       />
     );
   }

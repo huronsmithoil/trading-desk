@@ -315,21 +315,45 @@ export interface IncotermFullQuoteResponse {
 export interface AssayDatasheet {
   commodity_id: string;
   commodity_name: string;
+  language?: "es" | "en";
+  is_referential?: boolean;
+  document_type?: string;
+  report_title?: string;
+  commodity_class?: "NATURAL_GAS" | "NGL" | "CRUDE_OIL";
+  grade_classification?: string;
   batch_number: string;
   refinery_or_terminal: string;
+  facility_type?: string;
   operating_company: string;
   laboratory: string;
   sample_date: string;
+  source_timestamp?: string;
+  live_price?: number;
+  unit?: string;
   bulletin_title: string;
   bulletin_source_url?: string;
   regulatory_framework?: string;
+  validation_status?: string;
+  disclaimer?: string;
   assay_sha256: string;
+  summary_kpis?: Array<{
+    label: string;
+    value: string;
+  }>;
   astm_standards: Array<{
     property: string;
     method: string;
     specification: string;
     result: string;
     status: string;
+  }>;
+  profile_section_title?: string;
+  profile_columns?: string[];
+  profile_rows?: Array<{
+    col1: string;
+    col2: string;
+    col3: string;
+    col4: string;
   }>;
   distillation_cuts: Array<{
     fraction: string;
@@ -545,6 +569,7 @@ export async function fetchAssayDatasheet(params: {
   symbol: string;
   origin_id?: string | null;
   incoterm?: string;
+  lang?: "es" | "en";
 }): Promise<AssayDatasheet> {
   const resp = await httpClient.get<{ status: string; datasheet: AssayDatasheet }>("/quotes/incoterms/assay", {
     params,
@@ -557,10 +582,12 @@ export function getAssayPdfUrl(params: {
   origin_id?: string | null;
   incoterm?: string;
   download?: boolean;
+  lang?: "es" | "en";
 }): string {
   const search = new URLSearchParams({ symbol: params.symbol });
   if (params.origin_id) search.set("origin_id", params.origin_id);
   if (params.incoterm) search.set("incoterm", params.incoterm);
+  if (params.lang) search.set("lang", params.lang);
   if (params.download) search.set("download", "true");
   return `/api/quotes/incoterms/assay-pdf?${search.toString()}`;
 }

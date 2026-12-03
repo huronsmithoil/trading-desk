@@ -357,7 +357,7 @@ const DashboardHomePage: React.FC = () => {
                 markets={allCatalog}
                 loadingMarkets={allCatalogLoading}
                 onSelectMarket={handleSelectMarket}
-                onNavigateMarkets={() => setActiveSection("Oil & Gas Physical")}
+                onNavigateMarkets={() => setActiveSection("Market Price")}
               />
             </motion.div>
           )}
@@ -388,24 +388,63 @@ const DashboardHomePage: React.FC = () => {
                 title="Market Price — Mercado Digital (Papers) & Físico"
                 subtitle="Elige entre Mercado Digital (+200 commodities unificados) o Mercado Físico Oil & Gas (92 activos) y cotiza con FuelTrack"
                 onSelectForChart={handleSelectMarket}
+                onOpenInTrading={(item) => {
+                  setSelectedMarket(item);
+                  setActiveSection("Trading");
+                }}
               />
             </motion.div>
           )}
 
-          {activeSection === "Oil & Gas Physical" && (
+          {activeSection === "Trading" && (
             <motion.div
-              key="section-physical"
+              key="section-trading"
               initial={{ opacity: 0, y: 8 }}
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0, y: -6 }}
               transition={{ duration: 0.18 }}
+              className={`p-6 rounded-2xl border shadow-[0_4px_20px_rgba(0,0,0,0.04)] flex flex-col gap-4 ${
+                darkMode ? "bg-gray-800 border-gray-700 text-gray-100" : "bg-white border-[#EAECEF] text-[#0D1D3A]"
+              }`}
             >
-              <MarketsExplorerPanel
-                initialScope="physical"
-                title="Oil & Gas Physical — Envíos Físicos Elegibles"
-                subtitle="Corrientes soberanas puras Oil & Gas (Crude Oil + Natural Gas & NGLs) bajo estándar FuelTrack Price"
-                onSelectForChart={handleSelectMarket}
-              />
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <span className="text-[11px] font-extrabold uppercase tracking-wider text-red-600 dark:text-red-400">
+                    Módulo en Preparación · Próximamente
+                  </span>
+                  <h2 className="text-xl font-bold mt-0.5">
+                    Terminal de Trading {selectedMarket ? `— ${selectedMarket.symbol}` : ""}
+                  </h2>
+                  <p className={`text-xs mt-1 ${darkMode ? "text-gray-400" : "text-[#646E82]"}`}>
+                    La ejecución de órdenes Papers y libro operativo se habilitará próximamente en esta vista.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setActiveSection("Market Price")}
+                  className="px-4 py-2 rounded-xl bg-[#0D1D3A] hover:bg-[#152c54] dark:bg-red-600 dark:hover:bg-red-700 text-white text-xs font-bold cursor-pointer"
+                >
+                  Volver a Market Price
+                </button>
+              </div>
+              {selectedMarket && (
+                <div className={`p-4 rounded-xl border text-xs flex flex-wrap items-center justify-between gap-3 ${darkMode ? "bg-gray-900/50 border-gray-700" : "bg-slate-50 border-[#EAECEF]"}`}>
+                  <div>
+                    <strong className="text-sm">{selectedMarket.name}</strong>
+                    <div className={darkMode ? "text-gray-400" : "text-[#646E82]"}>
+                      {selectedMarket.symbol} &bull; {selectedMarket.category}
+                    </div>
+                  </div>
+                  <div className="text-right">
+                    <div className="text-lg font-extrabold tabular-nums">
+                      {formatMarketPrice(selectedMarket.price, selectedMarket.unit)}
+                    </div>
+                    <div className={`text-[11px] ${darkMode ? "text-gray-400" : "text-[#646E82]"}`}>
+                      {selectedMarket.unit}
+                    </div>
+                  </div>
+                </div>
+              )}
             </motion.div>
           )}
 
@@ -470,7 +509,7 @@ const DashboardHomePage: React.FC = () => {
             activeSection !== "Portfolio" &&
             activeSection !== "News" &&
             activeSection !== "Market Price" &&
-            activeSection !== "Oil & Gas Physical" &&
+            activeSection !== "Trading" &&
             activeSection !== "Due Diligence" && (
               <motion.div
                 key={`section-${activeSection}`}
@@ -484,7 +523,7 @@ const DashboardHomePage: React.FC = () => {
               >
                 <h2 className="text-lg font-bold mb-1">{activeSection}</h2>
                 <p className={`text-sm ${darkMode ? "text-gray-400" : "text-[#646E82]"}`}>
-                  Módulo preparado dentro de la arquitectura HSO Trading. Selecciona Home, Dashboards, Portfolio, News, Market Price u Oil &amp; Gas Physical.
+                  Módulo preparado dentro de la arquitectura HSO Trading. Selecciona Home, Dashboards, Portfolio, News, Market Price o Due Diligence.
                 </p>
               </motion.div>
             )}
