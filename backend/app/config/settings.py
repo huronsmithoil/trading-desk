@@ -105,3 +105,12 @@ FUELTRACK_CIRCUIT_FAIL_THRESHOLD: int = int(os.getenv("FUELTRACK_CIRCUIT_FAIL_TH
 FUELTRACK_CIRCUIT_OPEN_SECONDS: int = int(os.getenv("FUELTRACK_CIRCUIT_OPEN_SECONDS") or "30")
 MARKET_RATE_LIMIT_PER_MIN: int = int(os.getenv("MARKET_RATE_LIMIT_PER_MIN") or "120")
 FUELTRACK_ENABLE_BG_POLLER: bool = _bool_env("FUELTRACK_ENABLE_BG_POLLER", True)
+
+# Odoo 19 Bridge & KYC Gates G0-G7 (Zero hardcoded secrets)
+ODOO_URL: str = os.getenv("ODOO_URL", "").strip().rstrip("/")
+ODOO_DB: str = os.getenv("ODOO_DB", "").strip()
+ODOO_API_KEY: str = os.getenv("ODOO_API_KEY", "").strip()
+ODOO_BRIDGE_HMAC_SECRET: str = os.getenv("ODOO_BRIDGE_HMAC_SECRET", "").strip()
+ODOO_KYC_WEBHOOK_SECRET: str = os.getenv("ODOO_KYC_WEBHOOK_SECRET", "").strip()
+ODOO_SYNC_ENABLED: bool = _bool_env("ODOO_SYNC_ENABLED", False)
+DESK_EXECUTION_MODE: str = os.getenv("DESK_EXECUTION_MODE", "SIMULATED").strip().upper() or "SIMULATED"

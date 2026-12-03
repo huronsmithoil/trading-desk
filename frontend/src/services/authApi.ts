@@ -16,6 +16,10 @@ export interface AuthUser {
   employee_count?: string | null;
   account_type: AccountType;
   kyc_status: string;
+  kyc_gate?: string;
+  observer_mode?: boolean;
+  odoo_partner_id?: string | null;
+  odoo_lead_id?: string | null;
   is_active: boolean;
 }
 
