@@ -7,6 +7,7 @@ import { useTheme } from "../context/ThemeContext";
 import InteractivePriceChart from "../components/markets/InteractivePriceChart";
 import NewsPanel from "../components/markets/NewsPanel";
 import MarketsExplorerPanel from "../components/markets/MarketsExplorerPanel";
+import SupportCrmPanel from "../components/support/SupportCrmPanel";
 import {
   ChartTimeframe,
   MarketItem,
@@ -218,10 +219,23 @@ const DashboardHomePage: React.FC = () => {
             </motion.div>
           )}
 
+          {activeSection === "Support" && (
+            <motion.div
+              key="section-support"
+              initial={{ opacity: 0, y: 8 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -6 }}
+              transition={{ duration: 0.18 }}
+            >
+              <SupportCrmPanel />
+            </motion.div>
+          )}
+
           {activeSection !== "Home" &&
             activeSection !== "News" &&
             activeSection !== "Market Price" &&
-            activeSection !== "Oil & Gas Physical" && (
+            activeSection !== "Oil & Gas Physical" &&
+            activeSection !== "Support" && (
               <motion.div
                 key={`section-${activeSection}`}
                 initial={{ opacity: 0, y: 8 }}

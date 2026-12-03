@@ -19,9 +19,9 @@
 
                 <!-- Smart Login / Dashboard Switch Button (1:1 parity with LoginButton.tsx) -->
                 <a id="hso-smart-auth-btn"
-                   href="/login"
-                   data-login-href="/login"
-                   data-dashboard-href="/home"
+                   href="/desk/login"
+                   data-login-href="/desk/login"
+                   data-dashboard-href="/desk/home"
                    class="hso-smart-auth-btn is-logged-out"
                    aria-label="Log In">
                     <span class="hso-auth-icon-login" aria-hidden="true">

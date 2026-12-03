@@ -13,8 +13,9 @@ import ActivatePage from "./features/auth/ActivatePage";
 import ResetPasswordPage from "./features/auth/ResetPasswordPage";
 
 export function App() {
+  const routerBase = (import.meta.env.BASE_URL || "/desk").replace(/\/$/, "") || "/desk";
   return (
-    <BrowserRouter>
+    <BrowserRouter basename={routerBase}>
       <ThemeProvider>
         <LanguageProvider>
           <AuthProvider>

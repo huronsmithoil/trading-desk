@@ -155,7 +155,24 @@ class ProfileResponse(BaseModel):
     employee_count: str | None = None
     account_type: str
     kyc_status: str
+    kyc_gate: str = "G0"
+    observer_mode: bool = True
+    odoo_partner_id: str | None = None
+    odoo_lead_id: str | None = None
     is_active: bool
+
+
+class KycGateWebhookPayload(BaseModel):
+    """Payload firmado HMAC enviado por Odoo hso_kyc_gates al cambiar o revocar una compuerta."""
+
+    event_id: str
+    partner_id: int
+    company_id: int = 1
+    previous_gate: str = "G0"
+    kyc_gate: str
+    is_desk_enabled: bool = False
+    revoked_reason: str | None = None
+    timestamp_utc: str | None = None
 
 
 class ForgotPasswordRequest(BaseModel):
