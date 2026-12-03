@@ -11,6 +11,7 @@ import {
   TrendingUp,
 } from "lucide-react";
 import InteractivePriceChart from "../markets/InteractivePriceChart";
+import PriceSparkline from "../markets/PriceSparkline";
 import {
   ChartTimeframe,
   MarketItem,
@@ -588,20 +589,23 @@ export const TrackReferenceWidget: React.FC<PortfolioWidgetSharedProps> = ({
                     : "bg-slate-50/70 border-[#EAECEF] hover:bg-white hover:border-red-200"
                 }`}
               >
-                <div className="flex items-center justify-between gap-2 text-xs">
-                  <div className="min-w-0">
+                <div className="flex items-center justify-between gap-2.5 text-xs">
+                  <div className="min-w-0 flex-1">
                     <span className="font-mono font-bold text-red-600 dark:text-red-400 mr-2">{item.symbol}</span>
                     <span className={`font-semibold truncate ${darkMode ? "text-gray-200" : "text-[#0D1D3A]"}`}>
                       {item.name}
                     </span>
                   </div>
-                  <div className="shrink-0 font-mono tabular-nums text-right">
-                    <span className="font-bold">{formatMarketPrice(item.price, item.unit)}</span>
-                    {prevClose !== null && (
-                      <span className={`ml-2 text-[10px] ${darkMode ? "text-gray-400" : "text-[#646E82]"}`}>
-                        prev {formatMarketPrice(prevClose, item.unit)}
-                      </span>
-                    )}
+                  <div className="flex items-center gap-2.5 shrink-0">
+                    <PriceSparkline points={item.sparkline} width={64} height={22} />
+                    <div className="font-mono tabular-nums text-right">
+                      <span className="font-bold">{formatMarketPrice(item.price, item.unit)}</span>
+                      {prevClose !== null && (
+                        <span className={`ml-2 text-[10px] ${darkMode ? "text-gray-400" : "text-[#646E82]"}`}>
+                          prev {formatMarketPrice(prevClose, item.unit)}
+                        </span>
+                      )}
+                    </div>
                   </div>
                 </div>
                 <div className="mt-2 flex items-center gap-3">
@@ -757,17 +761,20 @@ export const WatchlistWidget: React.FC<PortfolioWidgetSharedProps> = ({
                     </p>
                   </div>
                 </div>
-                <div className="text-right shrink-0 tabular-nums">
-                  <p className={`text-xs font-bold ${darkMode ? "text-white" : "text-[#0D1D3A]"}`}>
-                    {formatMarketPrice(item.price, item.unit)}
-                  </p>
-                  <p
-                    className={`text-[11px] font-bold ${
-                      chg === null ? "text-slate-400" : isUp ? "text-emerald-600 dark:text-emerald-400" : "text-red-600 dark:text-red-400"
-                    }`}
-                  >
-                    {formatChangePct(chg)}
-                  </p>
+                <div className="flex items-center gap-2.5 shrink-0">
+                  <PriceSparkline points={item.sparkline} width={58} height={22} />
+                  <div className="text-right tabular-nums">
+                    <p className={`text-xs font-bold ${darkMode ? "text-white" : "text-[#0D1D3A]"}`}>
+                      {formatMarketPrice(item.price, item.unit)}
+                    </p>
+                    <p
+                      className={`text-[11px] font-bold ${
+                        chg === null ? "text-slate-400" : isUp ? "text-emerald-600 dark:text-emerald-400" : "text-red-600 dark:text-red-400"
+                      }`}
+                    >
+                      {formatChangePct(chg)}
+                    </p>
+                  </div>
                 </div>
               </div>
             );

@@ -497,7 +497,7 @@ const DashboardLayout: React.FC<DashboardLayoutProps> = ({
         </header>
 
         {/* Scrollable Workspace Content */}
-        <main className="flex-1 overflow-y-auto pagination-thin-scroll p-4 sm:p-6 pb-24">
+        <main className="flex-1 overflow-y-auto pagination-thin-scroll px-[1.5%] py-[1.2%] pb-16">
           {children}
         </main>
       </div>

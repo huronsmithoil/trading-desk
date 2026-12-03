@@ -11,6 +11,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from starlette.middleware.base import BaseHTTPMiddleware
 
 from app.api.market_router import router as market_router
+from app.api.quote_router import router as quote_router
 from app.auth.auth_router import router as auth_router
 from app.config import settings
 from app.db.database import init_db
@@ -87,6 +88,8 @@ def create_app() -> FastAPI:
     app.include_router(auth_router, prefix="/api")
     app.include_router(market_router)
     app.include_router(market_router, prefix="/api")
+    app.include_router(quote_router)
+    app.include_router(quote_router, prefix="/api")
     return app
 
 

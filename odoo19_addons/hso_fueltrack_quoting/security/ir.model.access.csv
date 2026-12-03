@@ -1,0 +1,3 @@
+id,name,model_id:id,group_id:id,perm_read,perm_write,perm_create,perm_unlink
+access_hso_fueltrack_quote_user,hso.fueltrack.quote user,model_hso_fueltrack_quote,base.group_user,1,1,1,0
+access_hso_fueltrack_quote_system,hso.fueltrack.quote system,model_hso_fueltrack_quote,base.group_system,1,1,1,1

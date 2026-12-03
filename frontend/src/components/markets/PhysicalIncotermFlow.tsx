@@ -1,0 +1,1800 @@
+import React, { useCallback, useEffect, useMemo, useState } from "react";
+import { AnimatePresence, motion } from "framer-motion";
+import {
+  Anchor,
+  ArrowLeft,
+  ArrowRight,
+  CheckCircle2,
+  ClipboardCheck,
+  Droplets,
+  ExternalLink,
+  FileCheck2,
+  FileDown,
+  FileText,
+  FlaskConical,
+  Info,
+  Layers,
+  Lock,
+  MapPin,
+  Printer,
+  ShieldCheck,
+  X,
+} from "lucide-react";
+import InteractiveFreightMap, { MapDestinationSelection } from "./InteractiveFreightMap";
+import HsoLoadingOverlay from "../ui/HsoLoadingOverlay";
+import {
+  AssayDatasheet,
+  IncotermFullQuoteResponse,
+  IncotermLotTier,
+  IncotermMetadataNode,
+  IncotermOriginFacility,
+  IncotermRule,
+  IncotermTransportMode,
+  MarketItem,
+  calculateIncotermFullQuote,
+  fetchAssayDatasheet,
+  fetchIncotermMetadata,
+  fetchIncotermOrigins,
+  formatMarketPrice,
+  getAssayPdfUrl,
+} from "../../services/marketApi";
+import { useTheme } from "../../context/ThemeContext";
+
+interface PhysicalIncotermFlowProps {
+  asset: MarketItem;
+  onSwitchToPapers: () => void;
+}
+
+const QUICK_INCOTERMS: Array<{ code: IncotermRule; label: string }> = [
+  { code: "FOB", label: "FOB · Puerto Carga" },
+  { code: "EXW", label: "EXW · Boca de Pozo" },
+  { code: "FCA", label: "FCA · Hub Oleoducto" },
+  { code: "CIF", label: "CIF · Puerto Destino" },
+  { code: "CFR", label: "CFR · Costo y Flete" },
+  { code: "DAP", label: "DAP · Entregado Lugar" },
+  { code: "DDP", label: "DDP · Impuestos Pagos" },
+  { code: "RACK", label: "RACK · Camión Terminal" },
+];
+
+const ALL_INCOTERMS: Array<{ group: string; items: Array<{ value: IncotermRule; label: string }> }> = [
+  {
+    group: "Reglas Marítimas (Buques Tanque y Barcazas)",
+    items: [
+      { value: "FOB", label: "FOB — Free on Board (A Bordo en Puerto)" },
+      { value: "FAS", label: "FAS — Free Alongside Ship (Muelle)" },
+      { value: "CFR", label: "CFR — Cost & Freight (Puerto Destino)" },
+      { value: "CIF", label: "CIF — Cost, Insurance & Freight (Puerto Destino)" },
+    ],
+  },
+  {
+    group: "Reglas Terrestres y Multimodales (Pozo, Oleoducto, Rack)",
+    items: [
+      { value: "EXW", label: "EXW — Ex Works / Boca de Pozo" },
+      { value: "FCA", label: "FCA — Free Carrier (Inyección Oleoducto)" },
+      { value: "RACK", label: "RACK — Brazo de Carga Mayorista" },
+      { value: "CPT", label: "CPT — Carriage Paid To" },
+      { value: "CIP", label: "CIP — Carriage & Insurance Paid" },
+      { value: "DAP", label: "DAP — Delivered at Place (Ex-Tax)" },
+      { value: "DDP", label: "DDP — Delivered Duty Paid (Inc-Tax)" },
+    ],
+  },
+];
+
+const TRANSPORT_OPTIONS: Array<{ value: IncotermTransportMode; label: string }> = [
+  { value: "auto", label: "Selección Inteligente FuelTrack" },
+  { value: "pipeline", label: "Oleoducto Regulado (Pipeline)" },
+  { value: "ocean_tanker", label: "Buque Tanque Marítimo (Aframax/VLCC)" },
+  { value: "marine_barge", label: "Barcaza Costera / Fluvial" },
+  { value: "truck", label: "Camión Cisterna (DOT 406)" },
+];
+
+const LOT_TIERS: Array<{ value: IncotermLotTier; label: string; qty: number }> = [
+  { value: "truck_tanker", label: "Camión Cisterna (200 bbl)", qty: 200 },
+  { value: "pipeline_batch", label: "Lote Oleoducto (10,000 bbl)", qty: 10000 },
+  { value: "marine_cargo", label: "Cargamento Buque (50,000 bbl)", qty: 50000 },
+];
+
+const QUICK_DEST_CHIPS: string[] = [
+  "Houston, Texas, USA",
+  "Miami, Florida, USA",
+  "Rotterdam, Netherlands",
+  "Cartagena, Colombia",
+  "Monterrey, Nuevo León, México",
+  "Madrid, España",
+  "Qingdao, China",
+];
+
+function getFacilityNature(fac: IncotermOriginFacility): {
+  code: string;
+  tag: string;
+  badgeClass: string;
+} {
+  const s = `${fac.facility_type || ""} ${fac.name || ""}`.toUpperCase();
+  if (s.includes("EXW") || s.includes("POZO") || s.includes("WELLHEAD") || s.includes("CUENCA")) {
+    return {
+      code: "EXW",
+      tag: "EXW BOCA DE POZO",
+      badgeClass: "bg-amber-500/15 text-amber-600 dark:text-amber-300 border-amber-500/35",
+    };
+  }
+  if (s.includes("FCA") || s.includes("OLEODUCTO") || s.includes("PIPELINE") || s.includes("INJECTION")) {
+    return {
+      code: "FCA",
+      tag: "FCA OLEODUCTO",
+      badgeClass: "bg-sky-500/15 text-sky-600 dark:text-sky-300 border-sky-500/35",
+    };
+  }
+  if (s.includes("RACK") || s.includes("CISTERNA")) {
+    return {
+      code: "RACK",
+      tag: "FOB / RACK TERMINAL",
+      badgeClass: "bg-purple-500/15 text-purple-600 dark:text-purple-300 border-purple-500/35",
+    };
+  }
+  return {
+    code: "FOB",
+    tag: "FOB PUERTO / MUELLE",
+    badgeClass: "bg-emerald-500/15 text-emerald-600 dark:text-emerald-300 border-emerald-500/35",
+  };
+}
+
+function getIncotermRuleHelp(rule: IncotermRule): string {
+  switch (rule) {
+    case "EXW":
+      return "Se mostrarán bocas de pozo, baterías de recolección y tanques de cuenca para este estado.";
+    case "FCA":
+      return "Se mostrarán terminales de inyección a oleoducto y cabezales de almacenamiento para este estado.";
+    case "DAP":
+    case "DDP":
+    case "RACK":
+      return "Se mostrarán brazos de carga mayorista (rack) y terminales terrestres para este estado.";
+    default:
+      return "Se mostrarán muelles de carga marítima, terminales de aguas profundas y puertos costeros para este estado.";
+  }
+}
+
+function buildQuoteCanvas(res: IncotermFullQuoteResponse): HTMLCanvasElement {
+  const q = res.quote;
+  const bd = (q.breakdown || {}) as Record<string, number>;
+  const dv = q.destination_valuation || {};
+  const cb = (dv.cost_breakdown_usd_bbl || {}) as Record<string, number>;
+  const canvas = document.createElement("canvas");
+  canvas.width = 1600;
+  canvas.height = 1080;
+  const ctx = canvas.getContext("2d")!;
+
+  ctx.fillStyle = "#F8FAFC";
+  ctx.fillRect(0, 0, 1600, 1080);
+
+  ctx.fillStyle = "#0D1D3A";
+  ctx.fillRect(0, 0, 1600, 128);
+  ctx.fillStyle = "#DC2626";
+  ctx.fillRect(0, 128, 1600, 6);
+
+  ctx.fillStyle = "#FFFFFF";
+  ctx.font = "bold 28px sans-serif";
+  ctx.fillText("HSO TRADING • COTIZACIÓN DE ENVÍO FÍSICO (PRECIO PROMEDIO REFERENCIAL)", 56, 56);
+  ctx.fillStyle = "#CBD5E1";
+  ctx.font = "17px monospace";
+  ctx.fillText(
+    `${res.symbol} · ${q.commodity_name} | Incoterm: ${q.incoterm} | ID: ${q.quote_id || "LIVE"} | ${q.timestamp || ""}`,
+    56,
+    96
+  );
+
+  const drawBox = (x: number, y: number, w: number, h: number, stroke = "#E2E8F0", fill = "#FFFFFF") => {
+    ctx.save();
+    ctx.beginPath();
+    ctx.roundRect(x, y, w, h, 16);
+    ctx.fillStyle = fill;
+    ctx.fill();
+    ctx.strokeStyle = stroke;
+    ctx.lineWidth = 2;
+    ctx.stroke();
+    ctx.restore();
+  };
+
+  drawBox(56, 168, 730, 190, "#10B981");
+  ctx.fillStyle = "#059669";
+  ctx.font = "bold 16px sans-serif";
+  ctx.fillText("PRECIO PROMEDIO UNITARIO ESTIMADO DE ENVÍO", 86, 208);
+  ctx.fillStyle = "#0D1D3A";
+  ctx.font = "bold 46px monospace";
+  ctx.fillText(
+    `$${res.average_estimated_unit_price.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 4 })} ${res.unit}`,
+    86,
+    272
+  );
+  ctx.fillStyle = "#475569";
+  ctx.font = "16px sans-serif";
+  ctx.fillText(
+    `Equiv: $${Number(q.prices?.usd_bbl ?? res.average_estimated_unit_bbl).toFixed(2)}/bbl · $${Number(q.prices?.usd_mt ?? res.average_estimated_unit_bbl * 7.33).toFixed(2)}/MT · $${Number(q.prices?.usd_gal ?? res.average_estimated_unit_bbl / 42).toFixed(4)}/gal`,
+    86,
+    322
+  );
+
+  drawBox(814, 168, 730, 190, "#DC2626");
+  ctx.fillStyle = "#DC2626";
+  ctx.font = "bold 16px sans-serif";
+  ctx.fillText(`TOTAL PROMEDIO ESTIMADO (${res.quantity.toLocaleString("en-US")} ${res.unit.replace("USD/", "")})`, 844, 208);
+  ctx.fillStyle = "#0D1D3A";
+  ctx.font = "bold 46px monospace";
+  ctx.fillText(`$${res.average_estimated_total_usd.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} USD`, 844, 272);
+  ctx.fillStyle = "#475569";
+  ctx.font = "16px sans-serif";
+  ctx.fillText(`Origen: ${q.origin_node_name || q.origin_refinery_or_basin || "Hub FuelTrack"} → ${q.zone_name}`, 844, 322);
+
+  drawBox(56, 386, 1488, 490, "#CBD5E1");
+  ctx.fillStyle = "#0D1D3A";
+  ctx.font = "bold 20px sans-serif";
+  ctx.fillText("DESGLOSE CUANTITATIVO DE LOGÍSTICA E INCOTERM 2020 (USD / BBL)", 86, 428);
+
+  const rows: Array<[string, string]> = [
+    ["Benchmark Base FuelTrack", `$${Number(bd.benchmark_base_usd_bbl || 0).toFixed(2)} /bbl`],
+    ["Diferencial Origen Pozo / Terminal", `$${Number(bd.origin_diff_usd_bbl || 0).toFixed(2)} /bbl`],
+    ["Recolección / Bombeo Oleoducto", `$${Number(bd.pipeline_gathering_usd_bbl || 0).toFixed(2)} /bbl`],
+    ["Muelle & Terminal Handling (Wharfage)", `$${Number(bd.wharfage_handling_usd_bbl || 0).toFixed(2)} /bbl`],
+    ["Flete de Transporte Efectivo a Destino", `+$${Number(bd.freight_transport_usd_bbl ?? cb.freight_transport_usd_bbl ?? 0).toFixed(2)} /bbl`],
+    ["Recargo Combustible (FSC FuelTrack)", `+$${Number(bd.fuel_surcharge_usd_bbl ?? cb.fuel_surcharge_usd_bbl ?? 0).toFixed(2)} /bbl`],
+    ["Tarifa Terminal de Destino", `+$${Number(bd.destination_terminal_usd_bbl ?? cb.destination_terminal_usd_bbl ?? 0).toFixed(2)} /bbl`],
+    ["Seguro de Tránsito & Merma API MPMS", `+$${Number((bd.cargo_insurance_usd_bbl || 0) + (bd.transit_shrinkage_usd_bbl || 0)).toFixed(2)} /bbl`],
+    ["Impuestos & Aranceles Jurisdicción Destino", `+$${Number(bd.total_taxes_usd_bbl ?? cb.total_taxes_usd_bbl ?? 0).toFixed(2)} /bbl`],
+    ["PRECIO PROMEDIO TOTAL ENTREGADO (INC-TAX)", `$${Number(bd.final_delivered_total_inc_tax_bbl ?? res.average_estimated_unit_bbl).toFixed(2)} /bbl`],
+  ];
+
+  rows.forEach(([label, val], i) => {
+    const ry = 472 + i * 38;
+    const last = i === rows.length - 1;
+    ctx.fillStyle = last ? "#059669" : "#334155";
+    ctx.font = last ? "bold 18px sans-serif" : "17px sans-serif";
+    ctx.fillText(label, 86, ry);
+    ctx.fillStyle = last ? "#059669" : "#0D1D3A";
+    ctx.font = "bold 18px monospace";
+    ctx.fillText(val, 1280, ry);
+  });
+
+  drawBox(56, 902, 1488, 134, "#0D1D3A", "#0D1D3A");
+  ctx.fillStyle = "#34D399";
+  ctx.font = "bold 16px sans-serif";
+  ctx.fillText("CERTIFICADO CRIPTOGRÁFICO SHA-256 & AVISO DE PRECIO PROMEDIO REFERENCIAL", 86, 938);
+  ctx.fillStyle = "#FFFFFF";
+  ctx.font = "15px monospace";
+  ctx.fillText(`SHA-256: ${res.integrity_hash}`, 86, 972);
+  ctx.fillStyle = "#CBD5E1";
+  ctx.font = "14px sans-serif";
+  ctx.fillText(res.disclaimer, 86, 1008);
+
+  return canvas;
+}
+
+const PhysicalIncotermFlow: React.FC<PhysicalIncotermFlowProps> = ({ asset, onSwitchToPapers }) => {
+  const { darkMode } = useTheme();
+
+  // Progressive 4-Step Wizard State (Results hidden until Step 4 is explicitly confirmed!)
+  const [activeStep, setActiveStep] = useState<1 | 2 | 3 | 4>(1);
+  const [showAllSteps, setShowAllSteps] = useState(false);
+  const [isQuoteUnlocked, setIsQuoteUnlocked] = useState(false);
+
+  // Official Read-Only Assay Report State (populated from FuelTrack backend reports)
+  const [assayData, setAssayData] = useState<AssayDatasheet | null>(null);
+  const [assayLoading, setAssayLoading] = useState(false);
+  const [assayModalOpen, setAssayModalOpen] = useState(false);
+  const [assayTab, setAssayTab] = useState<"pdf" | "data">("pdf");
+
+  // Step 2: Incoterm + Producing State + Origin Facility (State starts empty per ArgusFK_2 flow!)
+  const [incoterm, setIncoterm] = useState<IncotermRule>("FOB");
+  const [origins, setOrigins] = useState<IncotermOriginFacility[]>([]);
+  const [loadingOrigins, setLoadingOrigins] = useState(false);
+  const [selectedState, setSelectedState] = useState("");
+  const [selectedOriginId, setSelectedOriginId] = useState<string>("");
+
+  // Step 3: Global Destination (196 Ports/Countries) + Transport + Lot
+  const [metadataNodes, setMetadataNodes] = useState<IncotermMetadataNode[]>([]);
+  const [zoneFilter, setZoneFilter] = useState("");
+  const [zoneId, setZoneId] = useState("HOUSTON_USGC");
+  const [customDestination, setCustomDestination] = useState("");
+  const [transportMode, setTransportMode] = useState<IncotermTransportMode>("auto");
+  const [lotTier, setLotTier] = useState<IncotermLotTier>("truck_tanker");
+  const [quantity, setQuantity] = useState(asset.unit.toLowerCase().includes("gal") ? "8400" : "200");
+
+  // Execution + Branded Loading Animation state
+  const [loadingQuote, setLoadingQuote] = useState(false);
+  const [loadingPhase, setLoadingPhase] = useState(0);
+  const [quoteError, setQuoteError] = useState("");
+  const [quoteResult, setQuoteResult] = useState<IncotermFullQuoteResponse | null>(null);
+
+  // Load 196 global ports/hubs once
+  useEffect(() => {
+    let active = true;
+    fetchIncotermMetadata()
+      .then((nodes) => {
+        if (!active || !nodes.length) return;
+        setMetadataNodes(nodes);
+        if (!nodes.some((n) => n.id === zoneId)) {
+          setZoneId(nodes[0].id);
+        }
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, [zoneId]);
+
+  // Reset to Step 1 Locked Preview when switching commodity + load Official Origins & Read-Only Assay Report
+  useEffect(() => {
+    setActiveStep(1);
+    setShowAllSteps(false);
+    setIsQuoteUnlocked(false);
+    setQuoteResult(null);
+    setQuoteError("");
+    setSelectedState("");
+    setSelectedOriginId("");
+    setQuantity(asset.unit.toLowerCase().includes("gal") ? "8400" : "200");
+
+    if (!asset.is_physical_eligible) return;
+
+    let active = true;
+    setLoadingOrigins(true);
+    fetchIncotermOrigins(asset.symbol)
+      .then((rows) => {
+        if (active) setOrigins(rows);
+      })
+      .catch(() => {
+        if (active) setOrigins([]);
+      })
+      .finally(() => {
+        if (active) setLoadingOrigins(false);
+      });
+
+    setAssayLoading(true);
+    fetchAssayDatasheet({ symbol: asset.symbol })
+      .then((ds) => {
+        if (active) setAssayData(ds);
+      })
+      .catch(() => {
+        if (active) setAssayData(null);
+      })
+      .finally(() => {
+        if (active) setAssayLoading(false);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [asset.symbol, asset.is_physical_eligible, asset.unit]);
+
+  // Extract official read-only °API and %S from ASTM report if present, falling back cleanly to asset metadata
+  const officialSpecs = useMemo(() => {
+    let apiText = asset.api_gravity !== null ? `${asset.api_gravity}° API` : "Según Reporte Lote";
+    let sulfurText = asset.sulfur_pct !== null ? `${asset.sulfur_pct}% S` : "Según Reporte Lote";
+    if (assayData?.astm_standards) {
+      for (const st of assayData.astm_standards) {
+        const prop = (st.property || "").toLowerCase();
+        if (prop.includes("api") && st.result) apiText = st.result;
+        if ((prop.includes("sulfur") || prop.includes("azufre")) && st.result) sulfurText = st.result;
+      }
+    }
+    return {
+      apiText,
+      sulfurText,
+      batchNumber: assayData?.batch_number || "LOTE AUDITADO FUELTRACK",
+      lab: assayData?.laboratory || "Laboratorio Certificado Refinería",
+    };
+  }, [asset.api_gravity, asset.sulfur_pct, assayData]);
+
+  // Group origins by producing state
+  const stateGroups = useMemo(() => {
+    const map = new Map<string, IncotermOriginFacility[]>();
+    for (const fac of origins) {
+      const st = fac.state || "United States";
+      const list = map.get(st) || [];
+      list.push(fac);
+      map.set(st, list);
+    }
+    return Array.from(map.entries()).map(([state, facilities]) => {
+      const matches = facilities.filter((f) => {
+        const c = getFacilityNature(f).code;
+        return c === incoterm || (["CIF", "CFR"].includes(incoterm) && c === "FOB");
+      }).length;
+      return { state, facilities, matches };
+    });
+  }, [origins, incoterm]);
+
+  const activeStateFacilities = useMemo(() => {
+    if (!selectedState) return [];
+    const grp = stateGroups.find((g) => g.state === selectedState);
+    if (!grp) return [];
+    return [...grp.facilities].sort((a, b) => {
+      const ma = getFacilityNature(a).code === incoterm ? 1 : 0;
+      const mb = getFacilityNature(b).code === incoterm ? 1 : 0;
+      return mb - ma;
+    });
+  }, [stateGroups, selectedState, incoterm]);
+
+  const selectedFacility = useMemo(
+    () => origins.find((o) => o.id === selectedOriginId) || null,
+    [origins, selectedOriginId]
+  );
+
+  const groupedDestinations = useMemo(() => {
+    const q = zoneFilter.trim().toLowerCase();
+    const filtered = !q
+      ? metadataNodes
+      : metadataNodes.filter(
+          (n) =>
+            n.name.toLowerCase().includes(q) ||
+            n.country.toLowerCase().includes(q) ||
+            n.region.toLowerCase().includes(q) ||
+            n.id.toLowerCase().includes(q)
+        );
+    const groups: Record<string, IncotermMetadataNode[]> = {};
+    for (const n of filtered) {
+      const reg = n.region || "Global Hubs";
+      if (!groups[reg]) groups[reg] = [];
+      groups[reg].push(n);
+    }
+    return groups;
+  }, [metadataNodes, zoneFilter]);
+
+  const selectedZoneNode = useMemo(
+    () => metadataNodes.find((n) => n.id === zoneId) || null,
+    [metadataNodes, zoneId]
+  );
+
+  const runCalculation = useCallback(
+    async (overrides?: {
+      nextIncoterm?: IncotermRule;
+      nextZoneId?: string;
+      nextDest?: string;
+      nextMode?: IncotermTransportMode;
+      nextOriginId?: string;
+    }) => {
+      if (!asset.is_physical_eligible) return;
+      const parsedQty = Number(quantity);
+      if (!Number.isFinite(parsedQty) || parsedQty <= 0) {
+        setQuoteError("Ingresa un volumen válido mayor a 0.");
+        return;
+      }
+
+      const useInco = overrides?.nextIncoterm ?? incoterm;
+      const useZone = overrides?.nextZoneId ?? zoneId;
+      const useMode = overrides?.nextMode ?? transportMode;
+      const useOrig = overrides?.nextOriginId ?? selectedOriginId;
+      const nodeForZone = metadataNodes.find((n) => n.id === useZone);
+      const useDest =
+        overrides?.nextDest ??
+        (customDestination.trim() || nodeForZone?.name || "Houston Ship Channel (Texas, USGC)");
+
+      setQuoteError("");
+      setLoadingQuote(true);
+      setLoadingPhase(0);
+      const t1 = window.setTimeout(() => setLoadingPhase(1), 260);
+      const t2 = window.setTimeout(() => setLoadingPhase(2), 540);
+
+      const startTs = performance.now();
+      try {
+        const res = await calculateIncotermFullQuote({
+          symbol: asset.symbol,
+          zone_id: useZone,
+          destination: useDest,
+          dest_lat: nodeForZone?.lat,
+          dest_lon: nodeForZone?.lon,
+          incoterm: useInco,
+          transport_mode: useMode,
+          lot_tier: lotTier,
+          quantity: parsedQty,
+          preferred_origin_id: useOrig || undefined,
+        });
+
+        // Smooth visual cadence so user can read all telemetry steps cleanly
+        const elapsed = performance.now() - startTs;
+        if (elapsed < 800) {
+          await new Promise((resolve) => window.setTimeout(resolve, 800 - elapsed));
+        }
+
+        setQuoteResult(res);
+        setIsQuoteUnlocked(true);
+      } catch (err: unknown) {
+        const msg =
+          (err as { response?: { data?: { detail?: string } } })?.response?.data?.detail ||
+          "No se pudo completar el cálculo Incoterms FuelTrack.";
+        setQuoteError(msg);
+      } finally {
+        window.clearTimeout(t1);
+        window.clearTimeout(t2);
+        setLoadingQuote(false);
+      }
+    },
+    [
+      asset.is_physical_eligible,
+      asset.symbol,
+      quantity,
+      incoterm,
+      zoneId,
+      transportMode,
+      selectedOriginId,
+      metadataNodes,
+      customDestination,
+      lotTier,
+    ]
+  );
+
+  const openReportModal = async (preferredTab: "pdf" | "data") => {
+    setAssayTab(preferredTab);
+    setAssayModalOpen(true);
+    setAssayLoading(true);
+    try {
+      const ds = await fetchAssayDatasheet({
+        symbol: asset.symbol,
+        origin_id: selectedOriginId || undefined,
+        incoterm,
+      });
+      setAssayData(ds);
+    } catch {
+      // keep existing or null
+    } finally {
+      setAssayLoading(false);
+    }
+  };
+
+  const handleMapSelect = (sel: MapDestinationSelection) => {
+    setCustomDestination(sel.destinationName);
+    if (sel.zoneId && metadataNodes.some((n) => n.id === sel.zoneId)) {
+      setZoneId(sel.zoneId);
+    }
+    setTransportMode(sel.suggestedMode);
+    runCalculation({
+      nextDest: sel.destinationName,
+      nextZoneId: sel.zoneId && metadataNodes.some((n) => n.id === sel.zoneId) ? sel.zoneId : zoneId,
+      nextMode: sel.suggestedMode,
+    });
+  };
+
+  const handleDownloadPng = () => {
+    if (!quoteResult) return;
+    const canvas = buildQuoteCanvas(quoteResult);
+    const link = document.createElement("a");
+    link.download = `HSO_Cotizacion_Envio_${asset.symbol}_${quoteResult.quote.incoterm}.png`;
+    link.href = canvas.toDataURL("image/png");
+    link.click();
+  };
+
+  const handlePrintPdf = () => {
+    if (!quoteResult) return;
+    const canvas = buildQuoteCanvas(quoteResult);
+    const dataUrl = canvas.toDataURL("image/png");
+    const win = window.open("", "_blank");
+    if (!win) return;
+    win.document.write(
+      `<!DOCTYPE html><html><head><title>Cotización HSO Trading - ${asset.symbol}</title><style>body{margin:0;padding:24px;background:#f8fafc;display:flex;justify-content:center}img{max-width:100%;height:auto;border-radius:12px}@media print{body{padding:0;background:#fff}}</style></head><body><img src="${dataUrl}" onload="window.print();" /></body></html>`
+    );
+    win.document.close();
+  };
+
+  if (!asset.is_physical_eligible) {
+    return (
+      <div
+        className={`p-8 rounded-2xl border text-center flex flex-col items-center justify-center gap-3 ${
+          darkMode ? "bg-gray-800 border-gray-700 text-gray-200" : "bg-white border-[#EAECEF] text-[#0D1D3A]"
+        }`}
+      >
+        <Droplets className="w-10 h-10 text-amber-500" />
+        <h3 className="text-lg font-bold">Activo Exclusivo de Mercado Digital (Papers)</h3>
+        <p className={`text-xs max-w-lg leading-relaxed ${darkMode ? "text-gray-400" : "text-[#646E82]"}`}>
+          El flujo físico de Incoterms 2020, reportes de densidad de refinería y selección en mapa aplica exclusivamente
+          a las 92 corrientes Oil &amp; Gas físicas. Cotiza <strong>{asset.symbol}</strong> en la pestaña de{" "}
+          <strong>Papers</strong>.
+        </p>
+        <button
+          type="button"
+          onClick={onSwitchToPapers}
+          className="px-4 py-2 rounded-xl bg-red-600 hover:bg-red-700 text-white text-xs font-bold cursor-pointer"
+        >
+          Ir a Cotización por Papers
+        </button>
+      </div>
+    );
+  }
+
+  const q = quoteResult?.quote;
+  const bd = (q?.breakdown || {}) as Record<string, number | string>;
+  const dv = q?.destination_valuation || {};
+  const cb = (dv.cost_breakdown_usd_bbl || {}) as Record<string, number>;
+  const lg = dv.logistics || {};
+  const exTax = dv.delivered_ex_tax || {};
+  const incTax = dv.delivered_inc_tax || {};
+
+  const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : Number(v) || 0);
+  const baseVal = num(bd.benchmark_base_usd_bbl);
+  const origDiff = num(bd.origin_diff_usd_bbl);
+  const pipeVal = num(bd.pipeline_gathering_usd_bbl);
+  const dockVal = num(bd.wharfage_handling_usd_bbl);
+  const qualVal = num(bd.quality_adjustment_usd_bbl);
+  const freightVal = num(bd.freight_transport_usd_bbl ?? bd.marine_freight_usd_bbl ?? cb.freight_transport_usd_bbl);
+  const fscVal = num(bd.fuel_surcharge_usd_bbl ?? cb.fuel_surcharge_usd_bbl);
+  const termVal = num(bd.destination_terminal_usd_bbl ?? cb.destination_terminal_usd_bbl);
+  const insVal = num(bd.cargo_insurance_usd_bbl ?? cb.cargo_insurance_usd_bbl);
+  const shrinkVal = num(bd.transit_shrinkage_usd_bbl ?? cb.transit_shrinkage_usd_bbl);
+  const discVal = num(bd.wholesale_discount_usd_bbl ?? cb.wholesale_discount_usd_bbl);
+  const subExTax = num(bd.subtotal_delivered_ex_tax_bbl ?? cb.subtotal_delivered_ex_tax_bbl ?? bd.total_usd_bbl);
+  const taxVal = num(bd.total_taxes_usd_bbl ?? cb.total_taxes_usd_bbl);
+  const finalBbl = num(
+    bd.final_delivered_total_inc_tax_bbl ?? cb.final_delivered_total_inc_tax_bbl ?? quoteResult?.average_estimated_unit_bbl
+  );
+  const originSubtotal = baseVal + origDiff + pipeVal + dockVal + qualVal;
+  const logisticsAdder = freightVal + fscVal + termVal + insVal + shrinkVal;
+
+  const pdfUrl = getAssayPdfUrl({
+    symbol: asset.symbol,
+    origin_id: selectedOriginId || undefined,
+    incoterm,
+  });
+  const pdfDownloadUrl = getAssayPdfUrl({
+    symbol: asset.symbol,
+    origin_id: selectedOriginId || undefined,
+    incoterm,
+    download: true,
+  });
+
+  const resolvedDestText = customDestination.trim() || selectedZoneNode?.name || "Houston Ship Channel, Texas";
+  const resolvedModeText = TRANSPORT_OPTIONS.find((t) => t.value === transportMode)?.label || transportMode;
+  const resolvedLotText = LOT_TIERS.find((l) => l.value === lotTier)?.label || lotTier;
+
+  return (
+    <div className="flex flex-col gap-4 w-full">
+      {/* Top Info Banner & Mode Switcher */}
+      <div
+        className={`px-4 py-3 rounded-2xl border flex flex-wrap items-center justify-between gap-3 text-xs ${
+          darkMode
+            ? "bg-emerald-500/10 border-emerald-500/30 text-emerald-200"
+            : "bg-emerald-50/90 border-emerald-200 text-emerald-950"
+        }`}
+      >
+        <div className="flex items-start gap-2.5">
+          <Info className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5" />
+          <div>
+            <strong>Flujo FuelTrack Paso a Paso &amp; Precio Promedio de Envío:</strong> revisa los reportes oficiales de
+            calidad en el Paso 1, elige Incoterm y refinería en el Paso 2, define destino en el Paso 3 y desbloquea el{" "}
+            <strong>Precio Promedio Referencial + Mapa de Ruta</strong> al confirmar el Paso 4.
+          </div>
+        </div>
+        <div className="flex items-center gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={() => openReportModal("pdf")}
+            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-xs font-bold cursor-pointer transition-colors ${
+              darkMode
+                ? "bg-gray-900 border-gray-700 text-white hover:bg-gray-800"
+                : "bg-white border-emerald-300 text-[#0D1D3A] hover:bg-emerald-100/60"
+            }`}
+          >
+            <FileText className="w-3.5 h-3.5 text-red-600" />
+            <span>Consultar Reporte PDF</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setShowAllSteps((v) => !v)}
+            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-xs font-bold cursor-pointer transition-colors ${
+              showAllSteps
+                ? "bg-[#0D1D3A] dark:bg-red-600 text-white border-transparent"
+                : darkMode
+                ? "bg-gray-900 border-gray-700 text-gray-200 hover:bg-gray-800"
+                : "bg-white border-[#EAECEF] text-[#0D1D3A] hover:bg-slate-50"
+            }`}
+          >
+            <Layers className="w-3.5 h-3.5" />
+            <span>{showAllSteps ? "Vista Paso a Paso" : "Ver los 4 Pasos"}</span>
+          </button>
+        </div>
+      </div>
+
+      {/* Main Split: 38% Guided 4-Step Wizard + 62% Progressive Checklist -> Map & Average Settlement */}
+      <div className="w-full flex flex-col xl:flex-row gap-4 items-start">
+        {/* LEFT (38%): Exact ArgusFK_2 4-Step Guided Wizard */}
+        <div
+          className={`w-full xl:w-[38%] p-5 rounded-2xl border shadow-[0_4px_20px_rgba(13,29,58,0.04)] flex flex-col gap-4 ${
+            darkMode ? "bg-gray-800 border-gray-700" : "bg-white border-[#EAECEF]"
+          }`}
+        >
+          {/* Step Navigation Tabs */}
+          <div className="grid grid-cols-4 gap-1.5">
+            {(
+              [
+                { n: 1 as const, label: "1. Reporte" },
+                { n: 2 as const, label: "2. Origen" },
+                { n: 3 as const, label: "3. Destino" },
+                { n: 4 as const, label: "4. Resumen" },
+              ]
+            ).map((s) => {
+              const isAct = activeStep === s.n && !showAllSteps;
+              const isDone =
+                s.n === 1 ||
+                (s.n === 2 && Boolean(selectedState && selectedOriginId)) ||
+                (s.n === 3 && Boolean(resolvedDestText)) ||
+                (s.n === 4 && isQuoteUnlocked);
+              return (
+                <button
+                  key={s.n}
+                  type="button"
+                  onClick={() => {
+                    setShowAllSteps(false);
+                    setActiveStep(s.n);
+                  }}
+                  className={`py-2 px-1.5 rounded-xl text-[11px] font-bold border transition-colors cursor-pointer flex items-center justify-center gap-1 ${
+                    isAct
+                      ? "bg-[#0D1D3A] dark:bg-red-600 text-white border-transparent shadow-xs"
+                      : isDone
+                      ? "border-emerald-500/40 bg-emerald-500/8 text-emerald-700 dark:text-emerald-300"
+                      : darkMode
+                      ? "bg-gray-900/60 border-gray-700 text-gray-300 hover:border-red-500/40"
+                      : "bg-slate-50 border-[#EAECEF] text-[#646E82] hover:border-red-200"
+                  }`}
+                >
+                  {isDone && !isAct && <CheckCircle2 className="w-3 h-3 shrink-0" />}
+                  <span>{s.label}</span>
+                </button>
+              );
+            })}
+          </div>
+
+          {/* STEP 1: Official Read-Only Density & Sulfur From FuelTrack Reports (NO editable fields!) */}
+          {(showAllSteps || activeStep === 1) && (
+            <div className="space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <h4 className={`text-xs font-extrabold uppercase tracking-wider ${darkMode ? "text-gray-200" : "text-[#0D1D3A]"}`}>
+                  Paso 1 · Commodity &amp; Reportes Oficiales
+                </h4>
+                <span className="font-mono text-[10px] font-bold px-2 py-0.5 rounded bg-red-600/10 text-red-600 dark:text-red-400">
+                  {asset.symbol}
+                </span>
+              </div>
+
+              {/* Official Assay & Lock Box */}
+              <div
+                className={`p-4 rounded-xl border space-y-3 ${
+                  darkMode ? "bg-gray-900/60 border-gray-700" : "bg-slate-50/90 border-[#EAECEF]"
+                }`}
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-1.5 text-xs font-bold">
+                    <FlaskConical className="w-4 h-4 text-red-600" />
+                    <span>Ficha Técnica / Assay Oficial de Refinería</span>
+                  </div>
+                  <span className="inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-500/12 text-emerald-700 dark:text-emerald-300">
+                    <Lock className="w-3 h-3" />
+                    <span>No Modificable</span>
+                  </span>
+                </div>
+
+                <div className="grid grid-cols-2 gap-2.5 text-xs">
+                  <div className={`p-3 rounded-xl border ${darkMode ? "bg-gray-800 border-gray-700" : "bg-white border-slate-200"}`}>
+                    <div className={`text-[10px] font-bold uppercase ${darkMode ? "text-gray-400" : "text-[#646E82]"}`}>
+                      Densidad °API (Reporte)
+                    </div>
+                    <div className={`text-base font-extrabold tabular-nums mt-0.5 ${darkMode ? "text-white" : "text-[#0D1D3A]"}`}>
+                      {officialSpecs.apiText}
+                    </div>
+                  </div>
+                  <div className={`p-3 rounded-xl border ${darkMode ? "bg-gray-800 border-gray-700" : "bg-white border-slate-200"}`}>
+                    <div className={`text-[10px] font-bold uppercase ${darkMode ? "text-gray-400" : "text-[#646E82]"}`}>
+                      Azufre % S (Reporte)
+                    </div>
+                    <div className={`text-base font-extrabold tabular-nums mt-0.5 ${darkMode ? "text-white" : "text-[#0D1D3A]"}`}>
+                      {officialSpecs.sulfurText}
+                    </div>
+                  </div>
+                </div>
+
+                <div className={`text-[11px] flex flex-wrap items-center justify-between gap-2 ${darkMode ? "text-gray-400" : "text-[#646E82]"}`}>
+                  <span>
+                    <strong>Lote:</strong> {officialSpecs.batchNumber}
+                  </span>
+                  <span>
+                    <strong>Base FuelTrack:</strong> {formatMarketPrice(asset.price, asset.unit)} {asset.unit}
+                  </span>
+                </div>
+
+                {/* Consult Official Reports Buttons */}
+                <div className="grid grid-cols-2 gap-2 pt-1">
+                  <button
+                    type="button"
+                    onClick={() => openReportModal("data")}
+                    className={`py-2 px-3 rounded-xl border text-[11px] font-bold flex items-center justify-center gap-1.5 cursor-pointer transition-colors ${
+                      darkMode
+                        ? "bg-gray-800 border-gray-700 text-gray-100 hover:bg-gray-700"
+                        : "bg-white border-slate-200 text-[#0D1D3A] hover:bg-slate-100"
+                    }`}
+                  >
+                    <FileCheck2 className="w-3.5 h-3.5 text-red-600" />
+                    <span>Ficha ASTM</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => openReportModal("pdf")}
+                    className="py-2 px-3 rounded-xl border border-emerald-500/35 bg-emerald-500/12 hover:bg-emerald-500/20 text-emerald-700 dark:text-emerald-300 text-[11px] font-bold flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
+                  >
+                    <FileText className="w-3.5 h-3.5" />
+                    <span>Reporte PDF Oficial</span>
+                  </button>
+                </div>
+              </div>
+
+              {!showAllSteps && (
+                <button
+                  type="button"
+                  onClick={() => setActiveStep(2)}
+                  className="w-full py-2.5 rounded-xl bg-[#0D1D3A] hover:bg-[#152c54] dark:bg-red-600 dark:hover:bg-red-700 text-white text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
+                >
+                  <span>Siguiente: 2. Incoterm y Estado de Origen</span>
+                  <ArrowRight className="w-3.5 h-3.5" />
+                </button>
+              )}
+            </div>
+          )}
+
+          {/* STEP 2: 2A Rule -> 2B State (initially unselected) -> 2C Refineries */}
+          {(showAllSteps || activeStep === 2) && (
+            <div className="space-y-3 pt-1">
+              <div className="flex items-center justify-between">
+                <h4 className={`text-xs font-extrabold uppercase tracking-wider ${darkMode ? "text-gray-200" : "text-[#0D1D3A]"}`}>
+                  Paso 2 · Incoterm 2020, Estado e Instalación
+                </h4>
+                <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-sky-500/12 text-sky-600 dark:text-sky-300">
+                  ICC 2020
+                </span>
+              </div>
+
+              {/* 2A. Quick Pills + Full Select */}
+              <div className="flex flex-wrap gap-1.5">
+                {QUICK_INCOTERMS.map((p) => (
+                  <button
+                    key={p.code}
+                    type="button"
+                    onClick={() => {
+                      setIncoterm(p.code);
+                      if (isQuoteUnlocked) {
+                        runCalculation({ nextIncoterm: p.code });
+                      }
+                    }}
+                    className={`px-2 py-1 rounded-lg text-[10px] font-bold border transition-colors cursor-pointer ${
+                      incoterm === p.code
+                        ? "bg-red-600 text-white border-red-600"
+                        : darkMode
+                        ? "bg-gray-900 border-gray-700 text-gray-300 hover:border-red-500/40"
+                        : "bg-slate-50 border-slate-200 text-[#0D1D3A] hover:border-red-300"
+                    }`}
+                  >
+                    {p.label}
+                  </button>
+                ))}
+              </div>
+
+              <select
+                value={incoterm}
+                onChange={(e) => {
+                  const next = e.target.value as IncotermRule;
+                  setIncoterm(next);
+                  if (isQuoteUnlocked) {
+                    runCalculation({ nextIncoterm: next });
+                  }
+                }}
+                className={`w-full px-3 py-2 text-xs font-bold rounded-xl border ${
+                  darkMode ? "bg-gray-900 border-gray-700 text-white" : "bg-slate-50 border-slate-200 text-[#0D1D3A]"
+                }`}
+              >
+                {ALL_INCOTERMS.map((g) => (
+                  <optgroup key={g.group} label={g.group}>
+                    {g.items.map((opt) => (
+                      <option key={opt.value} value={opt.value}>
+                        {opt.label}
+                      </option>
+                    ))}
+                  </optgroup>
+                ))}
+              </select>
+
+              {/* 2B. Producing State Selector */}
+              <div>
+                <div className={`text-[10px] font-bold uppercase mb-1.5 ${darkMode ? "text-gray-400" : "text-[#646E82]"}`}>
+                  2B. Estado Productor para Entrega {incoterm} ({stateGroups.length} disponibles)
+                </div>
+                {loadingOrigins ? (
+                  <div className="h-9 rounded-xl hso-skeleton" />
+                ) : (
+                  <div className="flex flex-wrap gap-1.5">
+                    {stateGroups.map((g) => (
+                      <button
+                        key={g.state}
+                        type="button"
+                        onClick={() => {
+                          setSelectedState(g.state);
+                          if (g.facilities.length > 0) {
+                            setSelectedOriginId(g.facilities[0].id);
+                          }
+                        }}
+                        className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold border flex items-center gap-1 cursor-pointer ${
+                          selectedState === g.state
+                            ? "border-emerald-600 bg-emerald-500/12 text-emerald-700 dark:text-emerald-300"
+                            : darkMode
+                            ? "border-gray-700 bg-gray-900 text-gray-300 hover:border-emerald-500/40"
+                            : "border-slate-200 bg-slate-50 text-[#0D1D3A] hover:border-emerald-300"
+                        }`}
+                      >
+                        <MapPin className="w-3 h-3" />
+                        <span>{g.state}</span>
+                        <span className="text-[10px] opacity-75">({g.facilities.length})</span>
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              {/* 2C. Prompt OR Facilities */}
+              {!selectedState ? (
+                <div
+                  className={`p-3.5 rounded-xl border border-dashed text-xs ${
+                    darkMode ? "bg-gray-900/40 border-gray-700 text-gray-300" : "bg-slate-50 border-slate-300 text-[#646E82]"
+                  }`}
+                >
+                  <div className={`font-bold mb-0.5 ${darkMode ? "text-white" : "text-[#0D1D3A]"}`}>
+                    Selecciona un Estado Productor arriba para {incoterm}
+                  </div>
+                  <div className="text-[11px]">{getIncotermRuleHelp(incoterm)}</div>
+                </div>
+              ) : (
+                <div className="space-y-1.5 max-h-48 overflow-y-auto pr-1 pagination-thin-scroll">
+                  <div className={`text-[10px] font-bold uppercase ${darkMode ? "text-emerald-400" : "text-emerald-700"}`}>
+                    2C. Refinerías, Terminales y Pozos en {selectedState} ({activeStateFacilities.length})
+                  </div>
+                  {activeStateFacilities.map((fac) => {
+                    const nat = getFacilityNature(fac);
+                    const sel = fac.id === selectedOriginId;
+                    const diff = num(fac.fob_diff_usd_bbl ?? fac.estimated_freight_bbl);
+                    return (
+                      <button
+                        key={fac.id}
+                        type="button"
+                        onClick={() => {
+                          setSelectedOriginId(fac.id);
+                          if (isQuoteUnlocked) {
+                            runCalculation({ nextOriginId: fac.id });
+                          }
+                        }}
+                        className={`w-full text-left p-2.5 rounded-xl border transition-colors cursor-pointer flex items-center justify-between gap-2 ${
+                          sel
+                            ? "border-emerald-600 bg-emerald-500/10"
+                            : darkMode
+                            ? "border-gray-700 bg-gray-900/50 hover:border-gray-600"
+                            : "border-[#EAECEF] bg-slate-50/70 hover:border-emerald-300"
+                        }`}
+                      >
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            <span className={`px-1.5 py-0.5 rounded border text-[9px] font-mono font-extrabold ${nat.badgeClass}`}>
+                              {nat.tag}
+                            </span>
+                            <span className={`text-xs font-bold truncate ${darkMode ? "text-white" : "text-[#0D1D3A]"}`}>
+                              {fac.name}
+                            </span>
+                          </div>
+                          {fac.operator && (
+                            <div className={`text-[10px] truncate mt-0.5 ${darkMode ? "text-gray-400" : "text-[#646E82]"}`}>
+                              {fac.operator}
+                            </div>
+                          )}
+                        </div>
+                        <span className="font-mono text-[11px] font-bold text-emerald-600 dark:text-emerald-400 shrink-0">
+                          {diff >= 0 ? "+" : "-"}${Math.abs(diff).toFixed(2)}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+
+              {!showAllSteps && (
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setActiveStep(1)}
+                    className={`py-2 rounded-xl border text-xs font-bold flex items-center justify-center gap-1 cursor-pointer ${
+                      darkMode ? "border-gray-700 text-gray-300" : "border-slate-200 text-[#0D1D3A]"
+                    }`}
+                  >
+                    <ArrowLeft className="w-3.5 h-3.5" /> Atrás
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setActiveStep(3)}
+                    className="py-2 rounded-xl bg-[#0D1D3A] hover:bg-[#152c54] dark:bg-red-600 dark:hover:bg-red-700 text-white text-xs font-bold flex items-center justify-center gap-1 cursor-pointer"
+                  >
+                    <span>Siguiente: 3. Destino</span>
+                    <ArrowRight className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* STEP 3: Destination Hub (196 Ports + Quick Chips) & Transport Mode */}
+          {(showAllSteps || activeStep === 3) && (
+            <div className="space-y-3 pt-1">
+              <h4 className={`text-xs font-extrabold uppercase tracking-wider ${darkMode ? "text-gray-200" : "text-[#0D1D3A]"}`}>
+                Paso 3 · Destino ({metadataNodes.length || 196} Puertos) &amp; Transporte
+              </h4>
+
+              <input
+                type="text"
+                value={zoneFilter}
+                onChange={(e) => setZoneFilter(e.target.value)}
+                placeholder="Filtrar estado, país o puerto (Texas, Rotterdam, Colombia...)"
+                className={`w-full px-3 py-1.5 text-xs rounded-xl border ${
+                  darkMode ? "bg-gray-900 border-gray-700 text-white" : "bg-slate-50 border-slate-200 text-[#0D1D3A]"
+                }`}
+              />
+
+              <select
+                value={zoneId}
+                onChange={(e) => {
+                  setCustomDestination("");
+                  setZoneId(e.target.value);
+                }}
+                className={`w-full px-3 py-2 text-xs font-semibold rounded-xl border ${
+                  darkMode ? "bg-gray-900 border-gray-700 text-white" : "bg-slate-50 border-slate-200 text-[#0D1D3A]"
+                }`}
+              >
+                {Object.entries(groupedDestinations).map(([region, nodes]) => (
+                  <optgroup key={region} label={`${region} (${nodes.length})`}>
+                    {nodes.map((n) => (
+                      <option key={n.id} value={n.id}>
+                        {n.country ? `${n.country} — ` : ""}
+                        {n.name}
+                      </option>
+                    ))}
+                  </optgroup>
+                ))}
+              </select>
+
+              <div>
+                <label className={`block text-[10px] font-bold uppercase mb-1 ${darkMode ? "text-gray-400" : "text-[#646E82]"}`}>
+                  Ciudad / Terminal Específico o Selección Rápida
+                </label>
+                <input
+                  type="text"
+                  value={customDestination}
+                  onChange={(e) => setCustomDestination(e.target.value)}
+                  placeholder="Ej. Miami FL, Dallas TX, Rotterdam, Cartagena..."
+                  className={`w-full px-3 py-2 text-xs font-semibold rounded-xl border mb-2 ${
+                    darkMode ? "bg-gray-900 border-gray-700 text-white" : "bg-slate-50 border-slate-200 text-[#0D1D3A]"
+                  }`}
+                />
+                <div className="flex flex-wrap gap-1.5">
+                  {QUICK_DEST_CHIPS.map((dest) => (
+                    <button
+                      key={dest}
+                      type="button"
+                      onClick={() => setCustomDestination(dest)}
+                      className={`px-2 py-0.5 rounded-md text-[10px] font-semibold border cursor-pointer transition-colors ${
+                        customDestination === dest
+                          ? "border-red-600 bg-red-600/10 text-red-600 dark:text-red-400"
+                          : darkMode
+                          ? "border-gray-700 bg-gray-900 text-gray-300 hover:border-red-500/40"
+                          : "border-slate-200 bg-slate-50 text-[#0D1D3A] hover:border-red-300"
+                      }`}
+                    >
+                      {dest.split(",")[0]}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-2.5">
+                <div>
+                  <label className={`block text-[10px] font-bold uppercase mb-1 ${darkMode ? "text-gray-400" : "text-[#646E82]"}`}>
+                    Transporte
+                  </label>
+                  <select
+                    value={transportMode}
+                    onChange={(e) => setTransportMode(e.target.value as IncotermTransportMode)}
+                    className={`w-full px-2.5 py-2 text-xs font-semibold rounded-xl border ${
+                      darkMode ? "bg-gray-900 border-gray-700 text-white" : "bg-slate-50 border-slate-200 text-[#0D1D3A]"
+                    }`}
+                  >
+                    {TRANSPORT_OPTIONS.map((t) => (
+                      <option key={t.value} value={t.value}>
+                        {t.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label className={`block text-[10px] font-bold uppercase mb-1 ${darkMode ? "text-gray-400" : "text-[#646E82]"}`}>
+                    Escala de Lote
+                  </label>
+                  <select
+                    value={lotTier}
+                    onChange={(e) => {
+                      const next = e.target.value as IncotermLotTier;
+                      setLotTier(next);
+                      const found = LOT_TIERS.find((l) => l.value === next);
+                      if (found && asset.unit.includes("bbl")) {
+                        setQuantity(String(found.qty));
+                      }
+                    }}
+                    className={`w-full px-2.5 py-2 text-xs font-semibold rounded-xl border ${
+                      darkMode ? "bg-gray-900 border-gray-700 text-white" : "bg-slate-50 border-slate-200 text-[#0D1D3A]"
+                    }`}
+                  >
+                    {LOT_TIERS.map((l) => (
+                      <option key={l.value} value={l.value}>
+                        {l.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              {!showAllSteps && (
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setActiveStep(2)}
+                    className={`py-2 rounded-xl border text-xs font-bold flex items-center justify-center gap-1 cursor-pointer ${
+                      darkMode ? "border-gray-700 text-gray-300" : "border-slate-200 text-[#0D1D3A]"
+                    }`}
+                  >
+                    <ArrowLeft className="w-3.5 h-3.5" /> Atrás
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setActiveStep(4)}
+                    className="py-2 rounded-xl bg-[#0D1D3A] hover:bg-[#152c54] dark:bg-red-600 dark:hover:bg-red-700 text-white text-xs font-bold flex items-center justify-center gap-1 cursor-pointer"
+                  >
+                    <span>Siguiente: 4. Resumen</span>
+                    <ArrowRight className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* STEP 4: Executive Deal Summary Card + Explicit Unlock Calculation Button */}
+          {(showAllSteps || activeStep === 4) && (
+            <div className="space-y-3 pt-1">
+              <div className="flex items-center justify-between">
+                <h4 className={`text-xs font-extrabold uppercase tracking-wider flex items-center gap-1.5 ${darkMode ? "text-gray-200" : "text-[#0D1D3A]"}`}>
+                  <ClipboardCheck className="w-4 h-4 text-emerald-500" />
+                  <span>Paso 4 · Resumen Comercial &amp; Confirmación</span>
+                </h4>
+              </div>
+
+              <div
+                className={`p-3.5 rounded-xl border text-xs space-y-2 ${
+                  darkMode ? "bg-gray-900/60 border-emerald-500/30" : "bg-slate-50 border-emerald-200"
+                }`}
+              >
+                <div className="grid grid-cols-2 gap-2">
+                  <div>
+                    <span className={`block text-[10px] ${darkMode ? "text-gray-400" : "text-[#646E82]"}`}>
+                      Estado &amp; Instalación Origen:
+                    </span>
+                    <strong className="line-clamp-1">
+                      {selectedState ? `${selectedState} — ${selectedFacility?.name || "Auto"}` : "Auto FuelTrack"}
+                    </strong>
+                  </div>
+                  <div>
+                    <span className={`block text-[10px] ${darkMode ? "text-gray-400" : "text-[#646E82]"}`}>
+                      Regla Incoterm 2020:
+                    </span>
+                    <strong className="text-emerald-600 dark:text-emerald-400">{incoterm} (ICC 2020)</strong>
+                  </div>
+                  <div>
+                    <span className={`block text-[10px] ${darkMode ? "text-gray-400" : "text-[#646E82]"}`}>
+                      Destino de Entrega:
+                    </span>
+                    <strong className="line-clamp-1">{resolvedDestText}</strong>
+                  </div>
+                  <div>
+                    <span className={`block text-[10px] ${darkMode ? "text-gray-400" : "text-[#646E82]"}`}>
+                      Transporte &amp; Lote:
+                    </span>
+                    <strong className="line-clamp-1">{resolvedLotText}</strong>
+                  </div>
+                </div>
+                <div className={`pt-2 border-t text-[10px] flex justify-between ${darkMode ? "border-gray-700 text-gray-400" : "border-slate-200 text-[#646E82]"}`}>
+                  <span>Calidad Oficial Reporte:</span>
+                  <strong className={darkMode ? "text-gray-200" : "text-[#0D1D3A]"}>
+                    {officialSpecs.apiText} · {officialSpecs.sulfurText}
+                  </strong>
+                </div>
+              </div>
+
+              <div>
+                <label className={`block text-[10px] font-bold uppercase mb-1 ${darkMode ? "text-gray-400" : "text-[#646E82]"}`}>
+                  Volumen Exacto del Envío ({asset.unit.replace("USD/", "")})
+                </label>
+                <input
+                  type="number"
+                  min="1"
+                  step="any"
+                  value={quantity}
+                  onChange={(e) => setQuantity(e.target.value)}
+                  className={`w-full px-3.5 py-2 text-sm font-bold tabular-nums rounded-xl border ${
+                    darkMode ? "bg-gray-900 border-gray-700 text-white" : "bg-slate-50 border-slate-200 text-[#0D1D3A]"
+                  }`}
+                />
+              </div>
+
+              {quoteError && (
+                <div className="p-2.5 rounded-xl bg-red-500/10 border border-red-500/30 text-xs font-semibold text-red-600 dark:text-red-400">
+                  {quoteError}
+                </div>
+              )}
+
+              {!showAllSteps && (
+                <button
+                  type="button"
+                  onClick={() => setActiveStep(3)}
+                  className={`w-full py-1.5 rounded-xl border text-xs font-bold flex items-center justify-center gap-1 cursor-pointer ${
+                    darkMode ? "border-gray-700 text-gray-300" : "border-slate-200 text-[#0D1D3A]"
+                  }`}
+                >
+                  <ArrowLeft className="w-3.5 h-3.5" /> Ajustar Destino
+                </button>
+              )}
+
+              {/* Primary CTA strictly inside Step 4 (ArgusFK_2 progressive unlock flow) */}
+              <button
+                type="button"
+                disabled={loadingQuote}
+                onClick={() => runCalculation()}
+                className="w-full py-3 px-4 rounded-xl bg-red-600 hover:bg-red-700 disabled:opacity-60 text-white text-xs font-extrabold flex items-center justify-center gap-2 shadow-sm transition-colors cursor-pointer"
+              >
+                <Anchor className="w-4 h-4" />
+                <span>
+                  {loadingQuote
+                    ? "Calculando Ruta y Precio Promedio..."
+                    : "Calcular Precio Promedio de Envío y Mostrar Mapa"}
+                </span>
+              </button>
+            </div>
+          )}
+        </div>
+
+        {/* RIGHT (62%): Progressive Pre-Calculation Summary Checklist -> Animated Loading -> Unlocked Map & Average Price */}
+        <div className="w-full xl:w-[62%] flex flex-col gap-4">
+          <AnimatePresence mode="wait">
+            {loadingQuote ? (
+              <HsoLoadingOverlay
+                key="incoterm-loading"
+                variant="panel"
+                title={`Calculando Precio Promedio de Envío · ${asset.symbol}`}
+                subtitle="Validando especificaciones oficiales de refinería, trazando ruta geodésica y liquidando Incoterm 2020..."
+                steps={[
+                  "Reporte Oficial °API/%S",
+                  "Mapa Cartográfico & Flete",
+                  "Precio Promedio & SHA-256",
+                ]}
+                activeStep={loadingPhase}
+              />
+            ) : !isQuoteUnlocked ? (
+              /* PROGRESSIVE PRE-UNLOCK FLOW CARD (EXACT ARGUSFK_2 PATTERN BEFORE STEP 4 CONFIRMATION) */
+              <motion.div
+                key="incoterm-awaiting"
+                initial={{ opacity: 0, y: 6 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -6 }}
+                transition={{ duration: 0.2 }}
+                className={`p-5 rounded-2xl border shadow-[0_4px_20px_rgba(13,29,58,0.04)] flex flex-col gap-4 ${
+                  darkMode ? "bg-gray-800 border-gray-700" : "bg-white border-[#EAECEF]"
+                }`}
+              >
+                <div className="flex items-start gap-3">
+                  <div className="w-10 h-10 rounded-xl bg-red-600/12 text-red-600 dark:text-red-400 flex items-center justify-center shrink-0">
+                    <ClipboardCheck className="w-5 h-5" />
+                  </div>
+                  <div>
+                    <h3 className={`text-sm sm:text-base font-extrabold ${darkMode ? "text-white" : "text-[#0D1D3A]"}`}>
+                      Completa los 4 Pasos del Flujo para Desbloquear el Precio Promedio y el Mapa de Ruta
+                    </h3>
+                    <p className={`text-xs mt-0.5 ${darkMode ? "text-gray-400" : "text-[#646E82]"}`}>
+                      Revisa cada paso en el panel izquierdo. La cartografía interactiva y el desglose promedio
+                      entregado se mostrarán una vez confirmes el Paso 4.
+                    </p>
+                  </div>
+                </div>
+
+                {/* Live Interactive 4-Row Flow Checklist */}
+                <div className="space-y-2 text-xs">
+                  {(
+                    [
+                      {
+                        step: 1 as const,
+                        done: true,
+                        title: "Paso 1 · Commodity y Reporte Oficial (No Modificable)",
+                        val: `${asset.symbol} · ${asset.name} (${officialSpecs.apiText} · ${officialSpecs.sulfurText})`,
+                        action: "Consultar",
+                      },
+                      {
+                        step: 2 as const,
+                        done: Boolean(selectedState && selectedFacility),
+                        title: "Paso 2 · Incoterm 2020 e Instalación de Origen",
+                        val:
+                          selectedState && selectedFacility
+                            ? `[${incoterm}] ${selectedState} — ${selectedFacility.name}`
+                            : `Pendiente: Elige Estado y Refinería en Paso 2 (Regla actual: ${incoterm})`,
+                        action: selectedState && selectedFacility ? "Editar" : "Seleccionar →",
+                      },
+                      {
+                        step: 3 as const,
+                        done: Boolean(resolvedDestText),
+                        title: "Paso 3 · Destino de Entrega y Transporte",
+                        val: `${resolvedDestText} (${resolvedModeText} · ${resolvedLotText})`,
+                        action: "Editar",
+                      },
+                      {
+                        step: 4 as const,
+                        done: false,
+                        title: "Paso 4 · Liquidación Promedio e Impresión de Ruta",
+                        val: `Volumen: ${Number(quantity || 0).toLocaleString("en-US")} ${asset.unit.replace("USD/", "")} — Listo para confirmar en Paso 4`,
+                        action: "Finalizar →",
+                      },
+                    ]
+                  ).map((row) => (
+                    <button
+                      key={row.step}
+                      type="button"
+                      onClick={() => {
+                        setShowAllSteps(false);
+                        setActiveStep(row.step);
+                      }}
+                      className={`w-full text-left p-3 rounded-xl border transition-colors flex items-center justify-between gap-3 cursor-pointer ${
+                        row.done
+                          ? darkMode
+                            ? "bg-emerald-500/8 border-emerald-500/30 hover:border-emerald-400/50"
+                            : "bg-emerald-50/70 border-emerald-200 hover:border-emerald-300"
+                          : darkMode
+                          ? "bg-gray-900/50 border-gray-700 hover:border-red-500/40"
+                          : "bg-slate-50 border-[#EAECEF] hover:border-red-200"
+                      }`}
+                    >
+                      <div className="flex items-center gap-3 min-w-0">
+                        <span
+                          className={`w-6 h-6 rounded-full flex items-center justify-center text-[11px] font-extrabold shrink-0 ${
+                            row.done
+                              ? "bg-emerald-600 text-white"
+                              : darkMode
+                              ? "bg-gray-700 text-gray-300"
+                              : "bg-slate-200 text-[#0D1D3A]"
+                          }`}
+                        >
+                          {row.done ? "✓" : row.step}
+                        </span>
+                        <div className="min-w-0">
+                          <div className={`text-[10px] font-bold uppercase ${darkMode ? "text-gray-400" : "text-[#646E82]"}`}>
+                            {row.title}
+                          </div>
+                          <div className={`font-bold truncate ${darkMode ? "text-white" : "text-[#0D1D3A]"}`}>
+                            {row.val}
+                          </div>
+                        </div>
+                      </div>
+                      <span className="text-[11px] font-bold text-red-600 dark:text-red-400 shrink-0">{row.action}</span>
+                    </button>
+                  ))}
+                </div>
+
+                {/* HSO Skeleton Preview Until Step 4 Confirmation */}
+                <div
+                  className={`p-4 rounded-xl border border-dashed space-y-2.5 ${
+                    darkMode ? "bg-gray-900/40 border-gray-700" : "bg-slate-50/60 border-slate-200"
+                  }`}
+                >
+                  <div className="grid grid-cols-3 gap-2.5">
+                    <div className="h-12 rounded-xl hso-skeleton" />
+                    <div className="h-12 rounded-xl hso-skeleton" />
+                    <div className="h-12 rounded-xl hso-skeleton" />
+                  </div>
+                  <div className="h-36 rounded-xl hso-skeleton" />
+                  <div className={`text-center text-[11px] font-semibold ${darkMode ? "text-gray-400" : "text-[#646E82]"}`}>
+                    Esperando confirmación del Paso 4 para revelar Mapa Cartográfico y Precio Promedio Estimado...
+                  </div>
+                </div>
+              </motion.div>
+            ) : (
+              /* UNLOCKED FULL RESULTS + INTERACTIVE MAP + SETTLEMENT BREAKDOWN */
+              <motion.div
+                key="incoterm-results"
+                initial={{ opacity: 0, y: 6 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ duration: 0.22 }}
+                className="flex flex-col gap-4"
+              >
+                <InteractiveFreightMap
+                  originLat={dv.origin?.lat ?? 35.985}
+                  originLon={dv.origin?.lon ?? -96.767}
+                  destLat={dv.destination?.lat ?? selectedZoneNode?.lat ?? 29.7604}
+                  destLon={dv.destination?.lon ?? selectedZoneNode?.lon ?? -95.3698}
+                  originName={q?.origin_node_name || q?.origin_refinery_or_basin || asset.basin_hub || "Primary Hub"}
+                  destName={dv.destination?.resolved_name || q?.zone_name || selectedZoneNode?.name || "Houston, TX"}
+                  originCountryOrState={selectedState}
+                  destCountryOrState={dv.destination?.country || q?.zone_country}
+                  incoterm={q?.incoterm || incoterm}
+                  transportMode={lg.transport_mode || transportMode}
+                  transportModeLabel={lg.transport_mode_label || "Auto / Pipeline"}
+                  distanceMiles={num(lg.route_distance_miles ?? lg.geodetic_distance_miles ?? 420)}
+                  distanceKm={num(lg.geodetic_distance_km ?? q?.distance_km ?? 675)}
+                  transitTime={lg.transit_time_estimated || "Referencial"}
+                  landedPriceBbl={finalBbl || undefined}
+                  onSelectDestination={handleMapSelect}
+                />
+
+                {quoteResult && q && (
+                  <div
+                    className={`p-5 rounded-2xl border shadow-[0_4px_20px_rgba(13,29,58,0.04)] space-y-4 ${
+                      darkMode ? "bg-gray-800 border-gray-700" : "bg-white border-[#EAECEF]"
+                    }`}
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="inline-flex items-center gap-1.5 text-[11px] font-extrabold uppercase tracking-wider text-emerald-600 dark:text-emerald-400">
+                        <CheckCircle2 className="w-4 h-4" />
+                        <span>Precio Promedio Estimado de Envío (Referencial · {q.incoterm})</span>
+                      </span>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={handleDownloadPng}
+                          className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border text-[11px] font-bold cursor-pointer transition-colors ${
+                            darkMode ? "border-gray-700 text-gray-200 hover:bg-gray-700" : "border-[#EAECEF] text-[#0D1D3A] hover:bg-slate-50"
+                          }`}
+                        >
+                          <FileDown className="w-3.5 h-3.5 text-red-600" />
+                          <span>PNG</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={handlePrintPdf}
+                          className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border text-[11px] font-bold cursor-pointer transition-colors ${
+                            darkMode ? "border-gray-700 text-gray-200 hover:bg-gray-700" : "border-[#EAECEF] text-[#0D1D3A] hover:bg-slate-50"
+                          }`}
+                        >
+                          <Printer className="w-3.5 h-3.5 text-[#0D1D3A] dark:text-gray-200" />
+                          <span>Imprimir / PDF</span>
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+                      <div className={`p-4 rounded-xl border ${darkMode ? "bg-gray-900/60 border-gray-700" : "bg-slate-50 border-[#EAECEF]"}`}>
+                        <div className={`text-[10px] font-bold uppercase ${darkMode ? "text-gray-400" : "text-[#646E82]"}`}>
+                          Precio Promedio Unitario Entregado
+                        </div>
+                        <div className={`text-2xl font-extrabold tabular-nums mt-1 ${darkMode ? "text-white" : "text-[#0D1D3A]"}`}>
+                          {formatMarketPrice(quoteResult.average_estimated_unit_price, quoteResult.unit)}{" "}
+                          <span className="text-xs font-semibold opacity-70">{quoteResult.unit}</span>
+                        </div>
+                        <div className={`text-[11px] mt-1 tabular-nums ${darkMode ? "text-gray-400" : "text-[#646E82]"}`}>
+                          ${finalBbl.toFixed(2)}/bbl &bull; ${num(q.prices?.usd_mt ?? finalBbl * 7.33).toFixed(2)}/MT &bull; $
+                          {num(q.prices?.usd_gal ?? finalBbl / 42).toFixed(4)}/gal &bull; $
+                          {num(q.prices?.usd_liter ?? finalBbl / 158.987).toFixed(4)}/L
+                        </div>
+                      </div>
+
+                      <div className="p-4 rounded-xl border border-emerald-500/35 bg-emerald-500/8">
+                        <div className="text-[10px] font-bold uppercase text-emerald-700 dark:text-emerald-300">
+                          Total Promedio Estimado ({quoteResult.quantity.toLocaleString("en-US")}{" "}
+                          {quoteResult.unit.replace("USD/", "")})
+                        </div>
+                        <div className="text-2xl font-extrabold tabular-nums mt-1 text-emerald-600 dark:text-emerald-400">
+                          ${quoteResult.average_estimated_total_usd.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} USD
+                        </div>
+                        <div className={`text-[11px] mt-1 ${darkMode ? "text-gray-300" : "text-[#0D1D3A]"}`}>
+                          Ex-Tax: <strong>${num(exTax.usd_bbl ?? subExTax).toFixed(2)}/bbl</strong> &bull; Inc-Tax:{" "}
+                          <strong>${num(incTax.usd_bbl ?? finalBbl).toFixed(2)}/bbl</strong>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-xs">
+                      <div className={`p-3 rounded-xl border ${darkMode ? "bg-gray-900/40 border-gray-700" : "bg-white border-[#EAECEF]"}`}>
+                        <div className={`text-[10px] font-bold uppercase ${darkMode ? "text-gray-400" : "text-[#646E82]"}`}>
+                          1. Base Origen [{q.origin_incoterm_point || q.incoterm}]
+                        </div>
+                        <div className={`text-base font-extrabold tabular-nums mt-0.5 ${darkMode ? "text-white" : "text-[#0D1D3A]"}`}>
+                          ${originSubtotal.toFixed(2)} /bbl
+                        </div>
+                      </div>
+                      <div className={`p-3 rounded-xl border ${darkMode ? "bg-gray-900/40 border-gray-700" : "bg-white border-[#EAECEF]"}`}>
+                        <div className={`text-[10px] font-bold uppercase ${darkMode ? "text-gray-400" : "text-[#646E82]"}`}>
+                          2. Flete, Seguro &amp; Terminal
+                        </div>
+                        <div className="text-base font-extrabold tabular-nums mt-0.5 text-red-600 dark:text-red-400">
+                          +${logisticsAdder.toFixed(2)} /bbl
+                        </div>
+                      </div>
+                      <div className={`p-3 rounded-xl border ${darkMode ? "bg-gray-900/40 border-gray-700" : "bg-white border-[#EAECEF]"}`}>
+                        <div className={`text-[10px] font-bold uppercase ${darkMode ? "text-gray-400" : "text-[#646E82]"}`}>
+                          3. Promedio Entregado Final
+                        </div>
+                        <div className="text-base font-extrabold tabular-nums mt-0.5 text-emerald-600 dark:text-emerald-400">
+                          ${finalBbl.toFixed(2)} /bbl
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="overflow-x-auto">
+                      <table className="w-full text-left text-xs border-collapse">
+                        <thead>
+                          <tr className={`border-b text-[10px] uppercase tracking-wider ${darkMode ? "border-gray-700 text-gray-400" : "border-[#EAECEF] text-[#646E82]"}`}>
+                            <th className="py-2 pr-3 font-bold">Componente Logístico &amp; Incoterm</th>
+                            <th className="py-2 px-3 font-bold text-right">USD / bbl</th>
+                            <th className="py-2 pl-3 font-bold text-right">USD / gal</th>
+                          </tr>
+                        </thead>
+                        <tbody className={`divide-y tabular-nums ${darkMode ? "divide-gray-700/70" : "divide-slate-100"}`}>
+                          {[
+                            { label: "Benchmark Marcador Base FuelTrack", val: baseVal },
+                            { label: "Diferencial Terminal / Cuenca de Origen", val: origDiff },
+                            { label: "Tarifa Bombeo / Recolección Oleoducto", val: pipeVal },
+                            { label: "Gastos de Muelle & Embarque (Wharfage)", val: dockVal },
+                            { label: "Flete Efectivo de Transporte a Destino", val: freightVal },
+                            { label: "Recargo Combustible FSC FuelTrack", val: fscVal },
+                            { label: "Tarifa Terminal de Recepción en Destino", val: termVal },
+                            { label: "Seguro de Travesía & Merma API MPMS", val: insVal + shrinkVal },
+                            { label: "Ajuste por Calidad (°API / % Azufre Oficial)", val: qualVal },
+                            { label: "Descuento por Volumen Mayorista", val: discVal },
+                            { label: "Subtotal Entregado Ex-Tax", val: subExTax, bold: true },
+                            { label: `Impuestos Jurisdicción (${dv.tax_jurisdiction?.jurisdiction_name || q.zone_country || "Destino"})`, val: taxVal },
+                            { label: "TOTAL PROMEDIO ENTREGADO INC-TAX", val: finalBbl, highlight: true },
+                          ].map((r) => (
+                            <tr key={r.label} className={r.highlight ? (darkMode ? "bg-emerald-500/10" : "bg-emerald-50/70") : ""}>
+                              <td className={`py-2 pr-3 ${r.highlight || r.bold ? "font-extrabold" : "font-medium"} ${r.highlight ? "text-emerald-700 dark:text-emerald-300" : darkMode ? "text-gray-200" : "text-[#0D1D3A]"}`}>
+                                {r.label}
+                              </td>
+                              <td className={`py-2 px-3 text-right font-mono font-bold ${r.highlight ? "text-emerald-600 dark:text-emerald-400" : ""}`}>
+                                {r.val < 0 ? "-" : ""}${Math.abs(r.val).toFixed(2)}
+                              </td>
+                              <td className="py-2 pl-3 text-right font-mono opacity-80">
+                                {r.val < 0 ? "-" : ""}${Math.abs(r.val / 42).toFixed(4)}
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+
+                    <div className={`pt-3 border-t text-[11px] space-y-1.5 ${darkMode ? "border-gray-700 text-gray-400" : "border-[#EAECEF] text-[#646E82]"}`}>
+                      <div className="italic">{quoteResult.disclaimer}</div>
+                      {lg.regulatory_basis && (
+                        <div>
+                          <strong>Marco Regulatorio:</strong> {lg.regulatory_basis}
+                        </div>
+                      )}
+                      <div className="flex items-center gap-1.5 font-mono text-[10px]">
+                        <ShieldCheck className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
+                        <span>SHA-256: {quoteResult.integrity_hash}</span>
+                      </div>
+                    </div>
+                  </div>
+                )}
+              </motion.div>
+            )}
+          </AnimatePresence>
+        </div>
+      </div>
+
+      {/* Official Refinery Reports Modal (2 Tabs: Official Batch PDF Viewer + ASTM Datasheet & TBP Cuts) */}
+      <AnimatePresence>
+        {assayModalOpen && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            onClick={() => setAssayModalOpen(false)}
+            className="fixed inset-0 z-50 bg-slate-950/75 backdrop-blur-sm flex items-center justify-center p-4"
+          >
+            <motion.div
+              initial={{ opacity: 0, scale: 0.96, y: 8 }}
+              animate={{ opacity: 1, scale: 1, y: 0 }}
+              exit={{ opacity: 0, scale: 0.96, y: 8 }}
+              onClick={(e) => e.stopPropagation()}
+              className={`max-w-4xl w-full max-h-[90vh] rounded-2xl border shadow-2xl overflow-hidden flex flex-col ${
+                darkMode ? "bg-gray-900 border-gray-700 text-gray-100" : "bg-white border-[#EAECEF] text-[#0D1D3A]"
+              }`}
+            >
+              <div className={`px-5 py-4 border-b flex flex-wrap items-center justify-between gap-3 ${darkMode ? "border-gray-700" : "border-[#EAECEF]"}`}>
+                <div className="flex items-center gap-2.5">
+                  <div className="w-9 h-9 rounded-xl bg-red-600/12 text-red-600 flex items-center justify-center">
+                    <FileCheck2 className="w-5 h-5" />
+                  </div>
+                  <div>
+                    <h3 className="text-sm sm:text-base font-extrabold">
+                      Reportes Oficiales de Refinería &amp; Assay — {asset.symbol}
+                    </h3>
+                    <p className={`text-[11px] ${darkMode ? "text-gray-400" : "text-[#646E82]"}`}>
+                      {assayData ? `${assayData.refinery_or_terminal} · Lote ${assayData.batch_number}` : asset.name}
+                    </p>
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-2">
+                  <div
+                    className={`inline-flex p-0.5 rounded-xl border text-xs font-bold ${
+                      darkMode ? "bg-gray-800 border-gray-700" : "bg-slate-100 border-slate-200"
+                    }`}
+                  >
+                    <button
+                      type="button"
+                      onClick={() => setAssayTab("pdf")}
+                      className={`px-3 py-1.5 rounded-lg transition-colors cursor-pointer ${
+                        assayTab === "pdf" ? "bg-red-600 text-white" : darkMode ? "text-gray-300" : "text-[#646E82]"
+                      }`}
+                    >
+                      Visor PDF Oficial
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setAssayTab("data")}
+                      className={`px-3 py-1.5 rounded-lg transition-colors cursor-pointer ${
+                        assayTab === "data" ? "bg-[#0D1D3A] dark:bg-red-600 text-white" : darkMode ? "text-gray-300" : "text-[#646E82]"
+                      }`}
+                    >
+                      Datos ASTM &amp; Cortes TBP
+                    </button>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setAssayModalOpen(false)}
+                    className="p-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-gray-800 cursor-pointer"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+              </div>
+
+              <div className="p-5 overflow-y-auto space-y-4 text-xs flex-1">
+                {assayTab === "pdf" ? (
+                  <div className="flex flex-col gap-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className={`text-[11px] ${darkMode ? "text-gray-400" : "text-[#646E82]"}`}>
+                        Documento PDF oficial emitido por FuelTrack Refinery Assay Engine (Solo Lectura).
+                      </span>
+                      <div className="flex items-center gap-2">
+                        <a
+                          href={pdfDownloadUrl}
+                          download={`Assay_${asset.symbol}.pdf`}
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold"
+                        >
+                          <FileDown className="w-3.5 h-3.5" />
+                          <span>Descargar PDF</span>
+                        </a>
+                        <a
+                          href={pdfUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border font-bold ${
+                            darkMode ? "border-gray-700 text-gray-200 hover:bg-gray-800" : "border-slate-200 text-[#0D1D3A] hover:bg-slate-50"
+                          }`}
+                        >
+                          <ExternalLink className="w-3.5 h-3.5" />
+                          <span>Abrir en Nueva Pestaña</span>
+                        </a>
+                      </div>
+                    </div>
+                    <iframe
+                      title={`Assay PDF ${asset.symbol}`}
+                      src={pdfUrl}
+                      className={`w-full h-[62vh] min-h-[420px] rounded-xl border ${
+                        darkMode ? "border-gray-700 bg-gray-950" : "border-slate-200 bg-slate-50"
+                      }`}
+                    />
+                  </div>
+                ) : assayLoading ? (
+                  <HsoLoadingOverlay
+                    variant="panel"
+                    title="Cargando Reporte Oficial ASTM"
+                    subtitle="Consultando ficha técnica y cortes de destilación TBP..."
+                    steps={["Certificado Terminal", "Normas ASTM", "Sello SHA-256"]}
+                    activeStep={1}
+                  />
+                ) : !assayData ? (
+                  <div className="p-8 text-center text-slate-500">
+                    No se encontró ficha técnica ASTM extendida para {asset.symbol}.
+                  </div>
+                ) : (
+                  <>
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                      <div className={`p-3 rounded-xl border ${darkMode ? "bg-gray-800 border-gray-700" : "bg-slate-50 border-[#EAECEF]"}`}>
+                        <div className="text-[10px] opacity-70 uppercase font-bold">Laboratorio Certificador</div>
+                        <div className="font-bold mt-0.5">{assayData.laboratory}</div>
+                      </div>
+                      <div className={`p-3 rounded-xl border ${darkMode ? "bg-gray-800 border-gray-700" : "bg-slate-50 border-[#EAECEF]"}`}>
+                        <div className="text-[10px] opacity-70 uppercase font-bold">Lote &amp; Fecha Muestreo</div>
+                        <div className="font-bold mt-0.5">
+                          {assayData.batch_number} &bull; {assayData.sample_date}
+                        </div>
+                      </div>
+                      <div className={`p-3 rounded-xl border ${darkMode ? "bg-gray-800 border-gray-700" : "bg-slate-50 border-[#EAECEF]"}`}>
+                        <div className="text-[10px] opacity-70 uppercase font-bold">Sello SHA-256</div>
+                        <div className="font-mono text-[10px] mt-0.5 truncate">{assayData.assay_sha256}</div>
+                      </div>
+                    </div>
+
+                    {assayData.astm_standards?.length > 0 && (
+                      <div>
+                        <h4 className="font-extrabold uppercase text-[11px] mb-2">Estándares de Calidad ASTM</h4>
+                        <div className="overflow-x-auto rounded-xl border border-slate-200 dark:border-gray-700">
+                          <table className="w-full text-left border-collapse">
+                            <thead className={darkMode ? "bg-gray-800" : "bg-slate-50"}>
+                              <tr className="text-[10px] uppercase">
+                                <th className="py-2 px-3">Propiedad</th>
+                                <th className="py-2 px-3">Método</th>
+                                <th className="py-2 px-3">Especificación</th>
+                                <th className="py-2 px-3">Resultado</th>
+                                <th className="py-2 px-3">Estado</th>
+                              </tr>
+                            </thead>
+                            <tbody className="divide-y divide-slate-100 dark:divide-gray-800">
+                              {assayData.astm_standards.map((st, idx) => (
+                                <tr key={`${st.method}-${idx}`}>
+                                  <td className="py-2 px-3 font-semibold">{st.property}</td>
+                                  <td className="py-2 px-3 font-mono">{st.method}</td>
+                                  <td className="py-2 px-3">{st.specification}</td>
+                                  <td className="py-2 px-3 font-bold text-red-600 dark:text-red-400">{st.result}</td>
+                                  <td className="py-2 px-3">
+                                    <span className="px-2 py-0.5 rounded bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 font-bold text-[10px]">
+                                      {st.status}
+                                    </span>
+                                  </td>
+                                </tr>
+                              ))}
+                            </tbody>
+                          </table>
+                        </div>
+                      </div>
+                    )}
+
+                    {assayData.distillation_cuts?.length > 0 && (
+                      <div>
+                        <h4 className="font-extrabold uppercase text-[11px] mb-2">Cortes de Destilación TBP</h4>
+                        <div className="overflow-x-auto rounded-xl border border-slate-200 dark:border-gray-700">
+                          <table className="w-full text-left border-collapse">
+                            <thead className={darkMode ? "bg-gray-800" : "bg-slate-50"}>
+                              <tr className="text-[10px] uppercase">
+                                <th className="py-2 px-3">Fracción</th>
+                                <th className="py-2 px-3">Rango Temp.</th>
+                                <th className="py-2 px-3 text-right">% Vol</th>
+                                <th className="py-2 px-3 text-right">% Peso</th>
+                              </tr>
+                            </thead>
+                            <tbody className="divide-y divide-slate-100 dark:divide-gray-800 tabular-nums">
+                              {assayData.distillation_cuts.map((c, idx) => (
+                                <tr key={`${c.fraction}-${idx}`}>
+                                  <td className="py-2 px-3 font-semibold">{c.fraction}</td>
+                                  <td className="py-2 px-3">{c.temp_range}</td>
+                                  <td className="py-2 px-3 text-right font-bold">
+                                    {c.yield_vol_pct !== undefined ? `${Number(c.yield_vol_pct).toFixed(1)}%` : "—"}
+                                  </td>
+                                  <td className="py-2 px-3 text-right">
+                                    {c.yield_wt_pct !== undefined ? `${Number(c.yield_wt_pct).toFixed(1)}%` : "—"}
+                                  </td>
+                                </tr>
+                              ))}
+                            </tbody>
+                          </table>
+                        </div>
+                      </div>
+                    )}
+                  </>
+                )}
+              </div>
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+    </div>
+  );
+};
+
+export default PhysicalIncotermFlow;

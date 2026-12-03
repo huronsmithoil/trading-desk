@@ -1,5 +1,5 @@
 /**
- * HSO Trading Header Auth Sync (Odoo 18 -> Odoo 19 compatible)
+ * HSO Trading Header Auth Sync (Odoo 19)
  * Switches the header LOG IN button into Dashboard in 0ms using the hso_logged_in cookie
  * and confirms silently against /api/auth/session-check.
  */

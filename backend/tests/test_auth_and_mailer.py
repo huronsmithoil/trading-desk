@@ -364,3 +364,85 @@ def test_mailer_rejects_crlf_injection_and_escapes_html():
     _, html_body = _extract_email_parts(transport.messages[0])
     assert "<script>" not in html_body
     assert "&lt;script&gt;alert(1)&lt;/script&gt;" in html_body
+
+
+def test_kyc_express_submit_and_magic_byte_validation(test_env):
+    import base64
+
+    client, transport = test_env
+    client.post(
+        "/api/auth/signup",
+        json={
+            "account_type": "natural",
+            "email": "kyc.user@hsotrading.com",
+            "first_name": "Diana",
+            "last_name": "Loaiza",
+            "country": "Colombia",
+            "phone": "+573134568444",
+        },
+    )
+    act_text, _ = _extract_email_parts(transport.messages[0])
+    act_token = _extract_url_param(act_text, "t")
+    act = client.post(f"/api/auth/activation?t={act_token}", json={"password": "KycPassword2026"})
+    assert act.status_code == 200
+    token = act.json()["access_token"]
+    headers = {"Authorization": f"Bearer {token}"}
+
+    # 1. Reject malicious non-image payload disguised as .png
+    fake_b64 = base64.b64encode(b"<script>alert('xss')</script>").decode("ascii")
+    png_b64 = base64.b64encode(
+        b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01\x00\x00\x00\x01\x08\x02\x00\x00\x00\x90wS\xde"
+    ).decode("ascii")
+
+    bad_resp = client.post(
+        "/api/auth/kyc/submit",
+        headers=headers,
+        json={
+            "document_type": "dni",
+            "front_filename": "fake.png",
+            "front_image_base64": fake_b64,
+            "back_filename": "back.png",
+            "back_image_base64": png_b64,
+        },
+    )
+    assert bad_resp.status_code == 400
+
+    # 2. Missing back side for DNI is rejected
+    no_back = client.post(
+        "/api/auth/kyc/submit",
+        headers=headers,
+        json={
+            "document_type": "dni",
+            "front_filename": "front.png",
+            "front_image_base64": png_b64,
+        },
+    )
+    assert no_back.status_code == 400
+
+    # 3. Valid 2-sided DNI submission succeeds and sets PENDING_REVIEW
+    ok_resp = client.post(
+        "/api/auth/kyc/submit",
+        headers=headers,
+        json={
+            "document_type": "dni",
+            "document_number": "3134568444",
+            "full_name": "Diana Loaiza",
+            "front_filename": "anverso.png",
+            "front_image_base64": png_b64,
+            "back_filename": "reverso.png",
+            "back_image_base64": png_b64,
+        },
+    )
+    assert ok_resp.status_code == 200
+    data = ok_resp.json()
+    assert data["ok"] is True
+    assert data["kyc_status"] == "PENDING_REVIEW"
+    assert len(data["front_sha256"]) == 64
+    assert len(data["back_sha256"]) == 64
+
+    st = client.get("/api/auth/kyc/status", headers=headers)
+    assert st.status_code == 200
+    st_data = st.json()
+    assert st_data["has_submission"] is True
+    assert st_data["kyc_status"] == "PENDING_REVIEW"
+    assert st_data["document_number"] == "3134568444"

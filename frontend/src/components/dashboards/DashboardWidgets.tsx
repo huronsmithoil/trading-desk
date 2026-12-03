@@ -17,6 +17,7 @@ import {
 } from "lucide-react";
 import { DashboardSectionKey } from "../../layouts/DashboardLayout";
 import { MarketItem, formatChangePct, formatMarketPrice } from "../../services/marketApi";
+import PriceSparkline from "../markets/PriceSparkline";
 import { useTheme } from "../../context/ThemeContext";
 import { useAuth } from "../../context/AuthContext";
 import { useMarketFavorites } from "../../hooks/useMarketFavorites";
@@ -395,16 +396,19 @@ export const CommoditiesMarketsWidget: React.FC<DashboardWidgetSharedProps> = ({
                   </div>
                 </div>
 
-                <div className="text-right shrink-0 tabular-nums">
-                  <div className={`text-xs font-bold ${darkMode ? "text-white" : "text-[#0D1D3A]"}`}>
-                    {formatMarketPrice(item.price, item.unit)}
-                  </div>
-                  <div
-                    className={`text-[10px] font-bold ${
-                      !hasChg ? "text-slate-400" : isPos ? "text-emerald-600 dark:text-emerald-400" : "text-red-600 dark:text-red-400"
-                    }`}
-                  >
-                    {formatChangePct(chg)}
+                <div className="flex items-center gap-2.5 shrink-0">
+                  <PriceSparkline points={item.sparkline} width={56} height={22} />
+                  <div className="text-right tabular-nums">
+                    <div className={`text-xs font-bold ${darkMode ? "text-white" : "text-[#0D1D3A]"}`}>
+                      {formatMarketPrice(item.price, item.unit)}
+                    </div>
+                    <div
+                      className={`text-[10px] font-bold ${
+                        !hasChg ? "text-slate-400" : isPos ? "text-emerald-600 dark:text-emerald-400" : "text-red-600 dark:text-red-400"
+                      }`}
+                    >
+                      {formatChangePct(chg)}
+                    </div>
                   </div>
                 </div>
               </div>

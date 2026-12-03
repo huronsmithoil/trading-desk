@@ -1,6 +1,6 @@
 # Plan Maestro de Migración y Arquitectura — HSO Trading (Fase 1: Auth, BaaS Bridge, Dashboard Principal & Oil/Gas Físico)
 
-`[Target: trading-desk-Andres (Odoo 18/19 + FastAPI + React 19)] | [Odoo/Stack Version: Odoo 18 (ruta a 19) + Python 3.13 / FastAPI + React 19.1 / TS 5.9 / Vite 6] | [Token Wear Global: Desglosado en 14 Micro-Pasos Atómicos Low (< 2% c/u)] | [Security Vectors Mitigated: CWE-798, CSRF/CORS Origin Spoofing, BOLA/IDOR, SMTP Spoofing SPF/DKIM/DMARC, Replay BaaS, PRA IP Leakage]`
+`[Target: trading-desk-Andres (Odoo 19/19 + FastAPI + React 19)] | [Odoo/Stack Version: Odoo 19 (ruta a 19) + Python 3.13 / FastAPI + React 19.1 / TS 5.9 / Vite 6] | [Token Wear Global: Desglosado en 14 Micro-Pasos Atómicos Low (< 2% c/u)] | [Security Vectors Mitigated: CWE-798, CSRF/CORS Origin Spoofing, BOLA/IDOR, SMTP Spoofing SPF/DKIM/DMARC, Replay BaaS, PRA IP Leakage]`
 
 ---
 
@@ -44,7 +44,7 @@ De acuerdo con `ArgusFK_2/REPORTE_IMPLEMENTACION_SOBERANIA_Y_SEGURIDAD_FUELTRACK
 
 ```mermaid
 flowchart TD
-    subgraph Public["1. Capa Pública e Identidad Maestra (hsotrading.com - Odoo 18 -> 19)"]
+    subgraph Public["1. Capa Pública e Identidad Maestra (hsotrading.com - Odoo 19 -> 19)"]
         P1["Web Pública Intacta"]
         P2["Botón Header Inteligente: Login / Dashboard + Teléfono + WhatsApp"]
         P3["Odoo Core: res.partner + crm_hso + Compuertas KYC G0-G7 + account"]
@@ -131,6 +131,6 @@ Al transformarse **HSO Trade** en plataforma **BaaS (*Banking-as-a-Service*)**, 
 | **MP-04** | Endpoints Backend de Registro, Activación (`/activate` + `/resend`), Login, Refresh, Session-Check y Recovery. | **Low (`1.8%`)** | `pytest` ciclo completo E2E. |
 | **MP-05** | Frontend Base Auth, `httpClient` y Persistencia de Sesión de 7 Días. | **Low (`1.5%`)** | `npm.cmd run type-check` y `build`. |
 | **MP-06** | Pantallas `/login`, `/register`, `/activate` y `/reset-password` rebrandeadas a `HSO Trading`. | **Low (`1.8%`)** | `npm.cmd run type-check` y `lint`. |
-| **MP-07** | Botones `Login ↔ Dashboard`, Teléfono y WhatsApp en `hsotrading.com` (Addon Odoo 18 con ruta v19). | **Low (`1.4%`)** | Validación XML + conmutación sin parpadeos. |
+| **MP-07** | Botones `Login ↔ Dashboard`, Teléfono y WhatsApp en `hsotrading.com` (Addon Odoo 19 con ruta v19). | **Low (`1.4%`)** | Validación XML + conmutación sin parpadeos. |
 | **MP-08** | Auditoría de Seguridad Fase 1A y Certificación E2E. | **Low (`1.3%`)** | `pytest`, `pip-audit`, `npm audit`. |
 | **MP-09..14** | Fase 1B: Shell Dashboard + Explorador Oil & Gas 93 corrientes (`ArgusFK_2`) + Visor `Precio FuelTrack` + Micro-animaciones `60fps` (sin `Markets` y difiriendo endpoint de `Banking`). | **Low (`< 2%` c/u)** | `pytest` + `vite build` + verificación visual. |

@@ -1,9 +1,9 @@
 # -*- coding: utf-8 -*-
 {
     "name": "HSO Trading Header & Floating Action Bridge",
-    "version": "18.0.1.0.0",
+    "version": "19.0.1.0.0",
     "category": "Website",
-    "summary": "Integrates smart Login/Dashboard button, responsive phone link, and WhatsApp/Phone floating buttons into hsotrading.com without altering pre-login pages.",
+    "summary": "Integrates smart Login/Dashboard button, responsive phone link, and WhatsApp/Phone floating buttons into hsotrading.com without altering pre-login pages (Odoo 19).",
     "author": "HSO Trading",
     "website": "https://www.hsotrading.com",
     "license": "LGPL-3",

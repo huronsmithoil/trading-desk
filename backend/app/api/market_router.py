@@ -1,10 +1,14 @@
 """FastAPI router for FuelTrack markets (Physical vs All), OHLCV history, news, and pipeline telemetry."""
 from __future__ import annotations
 
+import asyncio
+import json
 import re
+import time
 from typing import Literal, Optional
 
 from fastapi import APIRouter, HTTPException, Query, Request, Response
+from fastapi.responses import StreamingResponse
 
 from app.auth.rate_limit import check_rate_limit
 from app.config import settings
@@ -114,12 +118,17 @@ def markets_health(request: Request) -> dict:
     return get_fueltrack_client().health()
 
 
+_TimeframeParam = Literal[
+    "1W", "1M", "3M", "6M", "1Y", "ALL", "5m", "15m", "1h", "5M", "15M", "1H"
+]
+
+
 @router.get("/markets/ohlcv", response_model=OhlcvResponse)
 def markets_ohlcv_query(
     request: Request,
     response: Response,
     symbol: str = Query(..., min_length=1, max_length=80),
-    timeframe: Literal["1W", "1M", "3M", "1Y", "ALL"] = Query("1M"),
+    timeframe: _TimeframeParam = Query("1M"),
 ) -> OhlcvResponse:
     """Return cached OHLCV/historical price series via query parameter."""
     _enforce_rate_limit(request, "ohlcv", max(30, settings.MARKET_RATE_LIMIT_PER_MIN // 2))
@@ -127,7 +136,7 @@ def markets_ohlcv_query(
     data = get_fueltrack_client().get_ohlcv(symbol=clean_sym, timeframe=timeframe)
     response.headers["X-Cache"] = data["cache_status"]
     response.headers["X-Source-Status"] = data["source_status"]
-    response.headers["Cache-Control"] = "public, max-age=30, stale-while-revalidate=120"
+    response.headers["Cache-Control"] = "public, max-age=30, stale-while-revalidate=60"
     return OhlcvResponse(**data)
 
 
@@ -136,10 +145,63 @@ def markets_ohlcv_path(
     symbol: str,
     request: Request,
     response: Response,
-    timeframe: Literal["1W", "1M", "3M", "1Y", "ALL"] = Query("1M"),
+    timeframe: _TimeframeParam = Query("1M"),
 ) -> OhlcvResponse:
     """Return cached OHLCV/historical price series via path parameter."""
     return markets_ohlcv_query(request=request, response=response, symbol=symbol, timeframe=timeframe)
+
+
+@router.get("/markets/stream/{symbol:path}")
+async def markets_live_stream(
+    symbol: str,
+    request: Request,
+    timeframe: _TimeframeParam = Query("1M"),
+) -> StreamingResponse:
+    """Stream real FuelTrack snapshot & latest historical candle updates over SSE backed by SWR cache."""
+    _enforce_rate_limit(request, "stream", max(30, settings.MARKET_RATE_LIMIT_PER_MIN // 2))
+    clean_sym = _validate_symbol(symbol)
+    client = get_fueltrack_client()
+
+    async def _event_generator():
+        while not await request.is_disconnected():
+            data = await asyncio.to_thread(client.get_ohlcv, clean_sym, timeframe)
+            pts = data.get("points") or []
+            last_candle = pts[-1] if pts else None
+            payload = {
+                "symbol": data.get("symbol", clean_sym),
+                "timeframe": data.get("timeframe", "1M"),
+                "source_status": data.get("source_status", "SOURCE_UNAVAILABLE"),
+                "as_of_utc": data.get("as_of_utc"),
+                "latest_price": data.get("latest_price"),
+                "change_pct": data.get("change_pct"),
+                "candle_interval_seconds": int(data.get("candle_interval_seconds") or 86400),
+                "next_close_in_seconds": 0,
+                "sox404": data.get("sox404"),
+                "last_candle": last_candle,
+            }
+            yield f"data: {json.dumps(payload, default=str)}\n\n"
+            try:
+                await asyncio.sleep(10)
+            except asyncio.CancelledError:
+                break
+
+    return StreamingResponse(
+        _event_generator(),
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache, no-transform",
+            "Connection": "keep-alive",
+            "X-Accel-Buffering": "no",
+        },
+    )
+
+
+@router.get("/markets/forward-curve/{symbol:path}")
+def markets_forward_curve(symbol: str, request: Request) -> dict:
+    """Return cached FuelTrack forward curve metadata for a commodity symbol."""
+    _enforce_rate_limit(request, "forward", settings.MARKET_RATE_LIMIT_PER_MIN)
+    clean_sym = _validate_symbol(symbol)
+    return get_fueltrack_client().get_forward_curve(clean_sym)
 
 
 @router.get("/news", response_model=NewsResponse)
