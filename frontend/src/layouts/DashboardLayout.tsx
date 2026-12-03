@@ -9,12 +9,12 @@ import {
   ChevronsLeft,
   ChevronsRight,
   DollarSign,
-  Droplets,
   FileText,
   GitBranch,
   Globe,
   HelpCircle,
   Home,
+  LayoutGrid,
   LogOut,
   Menu,
   MessageSquare,
@@ -28,9 +28,10 @@ import { useLanguage } from "../context/LanguageContext";
 
 export type DashboardSectionKey =
   | "Home"
+  | "Dashboards"
   | "News"
   | "Market Price"
-  | "Oil & Gas Physical"
+  | "Trading"
   | "Due Diligence"
   | "Certificate of Analysis"
   | "Portfolio"
@@ -57,6 +58,7 @@ const SIDEBAR_GROUPS: SidebarGroup[] = [
     label: "MAIN",
     items: [
       { key: "Home", label: "Home", Icon: Home },
+      { key: "Dashboards", label: "Dashboards", Icon: LayoutGrid },
       { key: "News", label: "News", Icon: FileText },
       { key: "Market Price", label: "Market Price", Icon: DollarSign },
     ],
@@ -64,7 +66,6 @@ const SIDEBAR_GROUPS: SidebarGroup[] = [
   {
     label: "OPERATIONS",
     items: [
-      { key: "Oil & Gas Physical", label: "Oil & Gas Physical", Icon: Droplets },
       { key: "Due Diligence", label: "Due Diligence", Icon: CheckSquare },
     ],
   },
@@ -494,7 +495,7 @@ const DashboardLayout: React.FC<DashboardLayoutProps> = ({
         </header>
 
         {/* Scrollable Workspace Content */}
-        <main className="flex-1 overflow-y-auto pagination-thin-scroll p-4 sm:p-6 pb-24">
+        <main className="flex-1 overflow-y-auto pagination-thin-scroll px-[1.5%] py-[1.2%] pb-16">
           {children}
         </main>
       </div>

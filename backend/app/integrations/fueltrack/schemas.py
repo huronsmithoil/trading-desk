@@ -25,6 +25,7 @@ class MarketItem(BaseModel):
     source_timestamp: str
     source_url: str
     integrity_hash: str
+    sparkline: list[float] = Field(default_factory=list)
 
 
 class MarketCounts(BaseModel):
@@ -68,6 +69,9 @@ class OhlcvResponse(BaseModel):
     change_pct: Optional[float] = None
     source_url: str
     integrity_hash: str
+    candle_interval_seconds: Optional[int] = None
+    sox404: Optional[dict] = None
+    anti_manipulation: Optional[dict] = None
     points: list[OhlcvPoint] = Field(default_factory=list)
 
 
@@ -84,6 +88,7 @@ class NewsItem(BaseModel):
     source_timestamp: str
     source_url: str
     integrity_hash: str
+    sparkline: list[float] = Field(default_factory=list)
 
 
 class NewsResponse(BaseModel):

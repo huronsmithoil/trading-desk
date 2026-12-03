@@ -1,53 +1,66 @@
-import React, { useEffect, useMemo, useState } from "react";
-import { AnimatePresence, motion } from "framer-motion";
-import { ArrowUpRight, ChevronDown, ChevronUp, Droplets, Layers, RefreshCw, Search, ShieldCheck } from "lucide-react";
-import InteractivePriceChart from "./InteractivePriceChart";
+import React, { useEffect, useState } from "react";
+import { motion } from "framer-motion";
 import {
-  ChartTimeframe,
+  ArrowUpRight,
+  Calculator,
+  Droplets,
+  Layers,
+  RefreshCw,
+  Search,
+  ShieldCheck,
+  Sparkles,
+  Star,
+} from "lucide-react";
+import CommodityWorkspacePanel from "./CommodityWorkspacePanel";
+import PriceSparkline from "./PriceSparkline";
+import {
   MarketItem,
   MarketOverviewResponse,
   MarketScope,
-  OhlcvResponse,
-  fetchMarketOhlcv,
   fetchMarketsOverview,
   formatChangePct,
   formatMarketPrice,
 } from "../../services/marketApi";
 import { useTheme } from "../../context/ThemeContext";
+import { useMarketFavorites } from "../../hooks/useMarketFavorites";
 
 interface MarketsExplorerPanelProps {
   initialScope: MarketScope;
   title: string;
   subtitle: string;
+  askMarketMode?: boolean;
   onSelectForChart: (item: MarketItem) => void;
+  onOpenInTrading?: (item: MarketItem) => void;
 }
 
 const MarketsExplorerPanel: React.FC<MarketsExplorerPanelProps> = ({
   initialScope,
   title,
   subtitle,
+  askMarketMode = false,
   onSelectForChart,
+  onOpenInTrading,
 }) => {
   const { darkMode } = useTheme();
+  const { isFavorite, toggleFavorite } = useMarketFavorites();
   const [scope, setScope] = useState<MarketScope>(initialScope);
+  const [modeChosen, setModeChosen] = useState<boolean>(!askMarketMode);
   const [category, setCategory] = useState("All");
   const [search, setSearch] = useState("");
   const [data, setData] = useState<MarketOverviewResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [refreshTick, setRefreshTick] = useState(0);
 
-  // Inline Quick Chart Preview state (strict reset on row/timeframe switch)
-  const [previewItem, setPreviewItem] = useState<MarketItem | null>(null);
-  const [previewTf, setPreviewTf] = useState<ChartTimeframe>("1M");
-  const [previewOhlcv, setPreviewOhlcv] = useState<OhlcvResponse | null>(null);
-  const [previewLoading, setPreviewLoading] = useState(false);
+  // Isolated Single-Commodity Dynamic Workspace (Velas + Envío Promedio + Papers)
+  const [isolatedAsset, setIsolatedAsset] = useState<MarketItem | null>(null);
+  const [isolatedTab, setIsolatedTab] = useState<"shipping" | "papers">("shipping");
 
   useEffect(() => {
     setScope(initialScope);
+    setModeChosen(!askMarketMode);
     setCategory("All");
-    setPreviewItem(null);
-    setPreviewOhlcv(null);
-  }, [initialScope]);
+    setIsolatedAsset(null);
+  }, [initialScope, askMarketMode]);
 
   useEffect(() => {
     let active = true;
@@ -62,9 +75,9 @@ const MarketsExplorerPanel: React.FC<MarketsExplorerPanelProps> = ({
         });
         if (!active) return;
         setData(res);
-        setPreviewItem((prev) => {
+        setIsolatedAsset((prev) => {
           if (!prev) return null;
-          return res.items.find((x) => x.symbol === prev.symbol) || null;
+          return res.items.find((x) => x.symbol === prev.symbol) || prev;
         });
       } catch {
         if (active) setData(null);
@@ -79,55 +92,137 @@ const MarketsExplorerPanel: React.FC<MarketsExplorerPanelProps> = ({
     };
   }, [scope, category, search, refreshTick]);
 
-  const previewSymbol = previewItem?.symbol || "";
-  useEffect(() => {
-    if (!previewSymbol) {
-      setPreviewOhlcv(null);
-      setPreviewLoading(false);
-      return;
-    }
-    const controller = new AbortController();
-    setPreviewOhlcv(null);
-    setPreviewLoading(true);
-
-    fetchMarketOhlcv(previewSymbol, previewTf, controller.signal)
-      .then((res) => {
-        if (!controller.signal.aborted) setPreviewOhlcv(res);
-      })
-      .catch((err) => {
-        if (!controller.signal.aborted && err?.name !== "CanceledError") {
-          setPreviewOhlcv(null);
-        }
-      })
-      .finally(() => {
-        if (!controller.signal.aborted) setPreviewLoading(false);
-      });
-
-    return () => {
-      controller.abort();
-    };
-  }, [previewSymbol, previewTf, refreshTick]);
-
-  const previewStats = useMemo(() => {
-    const pts = previewOhlcv?.points || [];
-    if (!pts.length) return null;
-    const high = Math.max(...pts.map((p) => p.high));
-    const low = Math.min(...pts.map((p) => p.low));
-    const ret = previewOhlcv?.change_pct ?? null;
-    return { high, low, ret, count: pts.length, start: pts[0].date, end: pts[pts.length - 1].date };
-  }, [previewOhlcv]);
-
   const categories = ["All", ...(data?.categories || [])];
+
+  const handleChooseMode = (nextScope: MarketScope) => {
+    setScope(nextScope);
+    setCategory("All");
+    setModeChosen(true);
+  };
+
+  const isolateCommodity = (item: MarketItem, preferredTab?: "shipping" | "papers") => {
+    const nextTab =
+      preferredTab || (scope === "physical" && item.is_physical_eligible ? "shipping" : "papers");
+    setIsolatedTab(nextTab);
+    setIsolatedAsset(item);
+    if (typeof window !== "undefined") {
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    }
+  };
+
+  if (isolatedAsset) {
+    return (
+      <CommodityWorkspacePanel
+        asset={isolatedAsset}
+        allItems={data?.items || []}
+        defaultTab={isolatedTab}
+        onBack={() => setIsolatedAsset(null)}
+        onSelectAsset={(nextItem) => isolateCommodity(nextItem)}
+        onOpenInHome={onSelectForChart}
+        onOpenInTrading={onOpenInTrading || onSelectForChart}
+      />
+    );
+  }
 
   return (
     <div className="flex flex-col gap-5">
+      {/* Dual Market Mode Gate / Prompt: Digital (Papers — All 156) vs Physical (Oil & Gas — 92) */}
+      {askMarketMode && (
+        <div
+          className={`p-5 rounded-2xl border shadow-[0_4px_20px_rgba(0,0,0,0.04)] ${
+            darkMode ? "bg-gray-800 border-gray-700" : "bg-white border-[#EAECEF]"
+          }`}
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2 mb-3.5">
+            <div>
+              <div className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-red-600 dark:text-red-400">
+                <Sparkles className="w-3.5 h-3.5" />
+                <span>Selección de Modalidad de Mercado</span>
+              </div>
+              <h3 className={`text-base sm:text-lg font-bold mt-0.5 ${darkMode ? "text-white" : "text-[#0D1D3A]"}`}>
+                ¿Qué mercado deseas operar o cotizar hoy?
+              </h3>
+            </div>
+            {modeChosen && (
+              <span className="text-[11px] font-semibold px-2.5 py-1 rounded-lg bg-emerald-500/10 text-emerald-600 dark:text-emerald-400">
+                Activo: {scope === "physical" ? "Mercado Físico (Oil & Gas)" : "Mercado Digital / Papers (Completo)"}
+              </span>
+            )}
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+            <button
+              type="button"
+              onClick={() => handleChooseMode("all")}
+              className={`group text-left p-4 rounded-2xl border-2 transition-all cursor-pointer ${
+                modeChosen && scope === "all"
+                  ? "border-red-600 bg-red-600/6 shadow-[0_6px_24px_rgba(220,38,38,0.10)]"
+                  : darkMode
+                  ? "border-gray-700 bg-gray-900/50 hover:border-red-500/60"
+                  : "border-[#EAECEF] bg-slate-50/70 hover:border-red-300"
+              }`}
+            >
+              <div className="flex items-start justify-between gap-3">
+                <div className="flex items-center gap-3">
+                  <div className="w-10 h-10 rounded-xl bg-red-600/12 text-red-600 dark:text-red-400 flex items-center justify-center shrink-0">
+                    <Layers className="w-5 h-5" />
+                  </div>
+                  <div>
+                    <div className={`text-sm font-bold ${darkMode ? "text-white" : "text-[#0D1D3A]"}`}>
+                      Mercado Digital (Papers — Catálogo Completo)
+                    </div>
+                    <div className={`text-xs mt-0.5 ${darkMode ? "text-gray-400" : "text-[#646E82]"}`}>
+                      Integra Oil &amp; Gas + Destilados, Gasolinas, Jet Fuel, Bunkers, Biofuels, Metales, Spreads y Macro FX.
+                    </div>
+                  </div>
+                </div>
+                <span className="text-xs font-extrabold px-2.5 py-1 rounded-lg bg-red-600 text-white shrink-0 tabular-nums">
+                  {data?.counts.all ?? "—"}
+                </span>
+              </div>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => handleChooseMode("physical")}
+              className={`group text-left p-4 rounded-2xl border-2 transition-all cursor-pointer ${
+                modeChosen && scope === "physical"
+                  ? "border-emerald-600 bg-emerald-500/8 shadow-[0_6px_24px_rgba(16,185,129,0.10)]"
+                  : darkMode
+                  ? "border-gray-700 bg-gray-900/50 hover:border-emerald-500/60"
+                  : "border-[#EAECEF] bg-slate-50/70 hover:border-emerald-300"
+              }`}
+            >
+              <div className="flex items-start justify-between gap-3">
+                <div className="flex items-center gap-3">
+                  <div className="w-10 h-10 rounded-xl bg-emerald-500/12 text-emerald-600 dark:text-emerald-400 flex items-center justify-center shrink-0">
+                    <Droplets className="w-5 h-5" />
+                  </div>
+                  <div>
+                    <div className={`text-sm font-bold ${darkMode ? "text-white" : "text-[#0D1D3A]"}`}>
+                      Mercado Físico (Oil &amp; Gas Physical)
+                    </div>
+                    <div className={`text-xs mt-0.5 ${darkMode ? "text-gray-400" : "text-[#646E82]"}`}>
+                      Exclusivamente crudos físicos y gas natural/NGLs elegibles para envío físico con Incoterms 2020, °API y Hub.
+                    </div>
+                  </div>
+                </div>
+                <span className="text-xs font-extrabold px-2.5 py-1 rounded-lg bg-emerald-600 text-white shrink-0 tabular-nums">
+                  {data?.counts.physical ?? 92}
+                </span>
+              </div>
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* Compact KPI Summary Strip */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
         {[
           { label: "Físicos Oil & Gas", value: data?.counts.physical ?? "—", accent: "text-emerald-600 dark:text-emerald-400" },
           { label: "Crude Oil", value: data?.counts.crude_oil ?? "—", accent: "text-[#0D1D3A] dark:text-white" },
           { label: "Natural Gas & NGLs", value: data?.counts.natural_gas ?? "—", accent: "text-[#0D1D3A] dark:text-white" },
-          { label: "Catálogo Completo", value: data?.counts.all ?? "—", accent: "text-red-600 dark:text-red-400" },
+          { label: "Digital Completo", value: data?.counts.all ?? "—", accent: "text-red-600 dark:text-red-400" },
         ].map((stat) => (
           <div
             key={stat.label}
@@ -163,7 +258,7 @@ const MarketsExplorerPanel: React.FC<MarketsExplorerPanelProps> = ({
           </div>
 
           <div className="flex items-center gap-2.5">
-            {/* Physical vs All Segmented Toggle */}
+            {/* Physical vs Digital Segmented Toggle */}
             <div
               className={`inline-flex p-1 rounded-xl border ${
                 darkMode ? "bg-gray-900 border-gray-700" : "bg-slate-100 border-slate-200"
@@ -171,8 +266,8 @@ const MarketsExplorerPanel: React.FC<MarketsExplorerPanelProps> = ({
             >
               {(
                 [
-                  { key: "physical" as MarketScope, label: `Físicos (${data?.counts.physical ?? "—"})` },
-                  { key: "all" as MarketScope, label: `Todos (${data?.counts.all ?? "—"})` },
+                  { key: "physical" as MarketScope, label: `Físico (${data?.counts.physical ?? "—"})` },
+                  { key: "all" as MarketScope, label: `Digital (${data?.counts.all ?? "—"})` },
                 ]
               ).map((opt) => {
                 const active = scope === opt.key;
@@ -180,10 +275,7 @@ const MarketsExplorerPanel: React.FC<MarketsExplorerPanelProps> = ({
                   <button
                     key={opt.key}
                     type="button"
-                    onClick={() => {
-                      setScope(opt.key);
-                      setCategory("All");
-                    }}
+                    onClick={() => handleChooseMode(opt.key)}
                     className={`relative px-3.5 py-1.5 rounded-lg text-xs font-bold transition-colors cursor-pointer ${
                       active
                         ? "text-white"
@@ -261,112 +353,7 @@ const MarketsExplorerPanel: React.FC<MarketsExplorerPanelProps> = ({
         </div>
       </div>
 
-      {/* Inline Expandable Quick Chart Preview */}
-      <AnimatePresence>
-        {previewItem && (
-          <motion.div
-            key={previewItem.symbol}
-            initial={{ opacity: 0, y: -8 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: -8 }}
-            transition={{ duration: 0.2 }}
-            className={`p-5 rounded-2xl border shadow-[0_8px_24px_rgba(13,29,58,0.06)] flex flex-col gap-4 ${
-              darkMode ? "bg-gray-800 border-red-500/40" : "bg-white border-red-200"
-            }`}
-          >
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div>
-                <div className="flex items-center gap-2">
-                  <span className="font-mono text-xs font-bold text-red-600 dark:text-red-400">
-                    {previewItem.symbol}
-                  </span>
-                  <span
-                    className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
-                      previewItem.is_physical_eligible
-                        ? "bg-emerald-500/12 text-emerald-700 dark:text-emerald-300"
-                        : darkMode
-                        ? "bg-gray-700 text-gray-300"
-                        : "bg-slate-100 text-slate-600"
-                    }`}
-                  >
-                    {previewItem.is_physical_eligible ? "Físico Elegible" : "Referencia"}
-                  </span>
-                </div>
-                <h3 className={`text-base font-bold mt-0.5 ${darkMode ? "text-white" : "text-[#0D1D3A]"}`}>
-                  {previewItem.name}
-                </h3>
-                <div className="flex flex-wrap items-center gap-3 mt-1 text-xs">
-                  <span className="font-bold tabular-nums text-lg">
-                    {formatMarketPrice(previewItem.price, previewItem.unit)}{" "}
-                    <span className={`text-[11px] font-normal ${darkMode ? "text-gray-400" : "text-[#646E82]"}`}>
-                      {previewItem.unit}
-                    </span>
-                  </span>
-                  {previewItem.change_pct !== null && (
-                    <span
-                      className={`font-bold tabular-nums px-2 py-0.5 rounded-full text-[11px] ${
-                        previewItem.change_pct >= 0
-                          ? "bg-emerald-500/12 text-emerald-600 dark:text-emerald-400"
-                          : "bg-red-500/12 text-red-600 dark:text-red-400"
-                      }`}
-                    >
-                      {formatChangePct(previewItem.change_pct)} (24h)
-                    </span>
-                  )}
-                  {previewStats && (
-                    <span className={`text-[11px] tabular-nums ${darkMode ? "text-gray-400" : "text-[#646E82]"}`}>
-                      High: <strong>{formatMarketPrice(previewStats.high, previewItem.unit)}</strong> &bull; Low:{" "}
-                      <strong>{formatMarketPrice(previewStats.low, previewItem.unit)}</strong> &bull; {previewTf}:{" "}
-                      <strong>{formatChangePct(previewStats.ret)}</strong> ({previewStats.count} pts)
-                    </span>
-                  )}
-                </div>
-              </div>
-
-              <div className="flex items-center gap-2">
-                <div className="flex items-center gap-1">
-                  {(["1W", "1M", "3M", "1Y", "ALL"] as ChartTimeframe[]).map((tf) => (
-                    <button
-                      key={tf}
-                      type="button"
-                      onClick={() => setPreviewTf(tf)}
-                      className={`px-2.5 py-1 text-xs font-semibold rounded-lg transition-colors cursor-pointer ${
-                        previewTf === tf
-                          ? "bg-red-600 text-white"
-                          : darkMode
-                          ? "text-gray-300 hover:bg-gray-700"
-                          : "text-[#646E82] hover:bg-slate-100"
-                      }`}
-                    >
-                      {tf}
-                    </button>
-                  ))}
-                </div>
-
-                <button
-                  type="button"
-                  onClick={() => onSelectForChart(previewItem)}
-                  className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-[#0D1D3A] hover:bg-[#152c54] dark:bg-red-600 dark:hover:bg-red-700 text-white text-xs font-bold cursor-pointer transition-colors"
-                >
-                  <span>Abrir en Home</span>
-                  <ArrowUpRight className="w-3.5 h-3.5" />
-                </button>
-              </div>
-            </div>
-
-            <InteractivePriceChart
-              symbol={previewItem.symbol}
-              points={previewOhlcv?.points || []}
-              loading={previewLoading}
-              height={220}
-              unit={previewItem.unit}
-              accentPositive={(previewStats?.ret ?? previewItem.change_pct ?? 0) >= 0}
-            />
-          </motion.div>
-        )}
-      </AnimatePresence>
-
-      {/* Institutional Table */}
+      {/* Institutional Table with 1:1 1M Sparklines + Dynamic Commodity Isolation */}
       <div
         className={`rounded-2xl border shadow-[0_4px_20px_rgba(0,0,0,0.04)] overflow-hidden ${
           darkMode ? "bg-gray-800 border-gray-700" : "bg-white border-[#EAECEF]"
@@ -393,37 +380,49 @@ const MarketsExplorerPanel: React.FC<MarketsExplorerPanelProps> = ({
                       : "bg-slate-50 border-[#EAECEF] text-[#646E82]"
                   }`}
                 >
-                  <th className="py-3 px-4 font-bold">Ticker / Stream</th>
-                  <th className="py-3 px-4 font-bold">Descripción</th>
-                  <th className="py-3 px-4 font-bold">Modalidad</th>
-                  <th className="py-3 px-4 font-bold">Categoría</th>
-                  <th className="py-3 px-4 font-bold text-right">Precio FuelTrack</th>
-                  <th className="py-3 px-4 font-bold text-right">Var %</th>
-                  <th className="py-3 px-4 font-bold text-right">Acción</th>
+                  <th className="py-3 px-4 font-bold w-[15%]">Ticker / Stream</th>
+                  <th className="py-3 px-4 font-bold w-[26%]">Descripción</th>
+                  <th className="py-3 px-4 font-bold w-[11%]">Modalidad</th>
+                  <th className="py-3 px-4 font-bold w-[11%]">Categoría</th>
+                  <th className="py-3 px-4 font-bold text-center w-[9%]">Tendencia</th>
+                  <th className="py-3 px-4 font-bold text-right w-[11%]">Precio FuelTrack</th>
+                  <th className="py-3 px-4 font-bold text-right w-[7%]">Var %</th>
+                  <th className="py-3 px-4 font-bold text-right w-[10%]">Acción</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 dark:divide-gray-700/70 text-xs">
                 {data.items.map((item) => {
-                  const isPreview = previewItem?.symbol === item.symbol;
                   const chg = item.change_pct;
                   const hasChg = chg !== null && chg !== undefined;
                   const isPos = (chg ?? 0) >= 0;
                   return (
                     <tr
                       key={item.symbol}
-                      onClick={() => setPreviewItem((curr) => (curr?.symbol === item.symbol ? null : item))}
+                      onClick={() => isolateCommodity(item)}
                       className={`cursor-pointer transition-colors ${
-                        isPreview
-                          ? darkMode
-                            ? "bg-red-900/20"
-                            : "bg-red-50/60"
-                          : darkMode
-                          ? "hover:bg-gray-700/40"
-                          : "hover:bg-slate-50/90"
+                        darkMode ? "hover:bg-gray-700/40" : "hover:bg-slate-50/90"
                       }`}
                     >
                       <td className="py-3 px-4 font-mono font-bold whitespace-nowrap">
-                        <span className={darkMode ? "text-white" : "text-[#0D1D3A]"}>{item.symbol}</span>
+                        <div className="flex items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={(e) => toggleFavorite(item.symbol, e)}
+                            title={isFavorite(item.symbol) ? "Quitar de favoritos" : "Agregar a Watchlist"}
+                            className="shrink-0 hover:scale-110 transition-transform cursor-pointer"
+                          >
+                            <Star
+                              className={`w-3.5 h-3.5 ${
+                                isFavorite(item.symbol)
+                                  ? "fill-amber-400 text-amber-500"
+                                  : darkMode
+                                  ? "text-gray-600 hover:text-amber-400"
+                                  : "text-slate-300 hover:text-amber-400"
+                              }`}
+                            />
+                          </button>
+                          <span className={darkMode ? "text-white" : "text-[#0D1D3A]"}>{item.symbol}</span>
+                        </div>
                       </td>
                       <td className="py-3 px-4">
                         <div className={`font-semibold ${darkMode ? "text-gray-100" : "text-[#0D1D3A]"}`}>
@@ -458,12 +457,21 @@ const MarketsExplorerPanel: React.FC<MarketsExplorerPanelProps> = ({
                               darkMode ? "bg-gray-700 text-gray-300" : "bg-slate-100 text-slate-600"
                             }`}
                           >
-                            Referencia
+                            Digital / Paper
                           </span>
                         )}
                       </td>
                       <td className={`py-3 px-4 whitespace-nowrap ${darkMode ? "text-gray-300" : "text-[#646E82]"}`}>
                         {item.category}
+                      </td>
+                      <td className="py-3 px-4 text-center whitespace-nowrap">
+                        <div className="inline-flex justify-center">
+                          <PriceSparkline
+                            points={item.sparkline}
+                            width={78}
+                            height={24}
+                          />
+                        </div>
                       </td>
                       <td className="py-3 px-4 text-right font-bold tabular-nums whitespace-nowrap">
                         <span>{formatMarketPrice(item.price, item.unit)}</span>
@@ -490,18 +498,12 @@ const MarketsExplorerPanel: React.FC<MarketsExplorerPanelProps> = ({
                             type="button"
                             onClick={(e) => {
                               e.stopPropagation();
-                              setPreviewItem((curr) => (curr?.symbol === item.symbol ? null : item));
+                              isolateCommodity(item, item.is_physical_eligible ? "shipping" : "papers");
                             }}
-                            className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg font-semibold transition-colors cursor-pointer ${
-                              isPreview
-                                ? "bg-red-600 text-white"
-                                : darkMode
-                                ? "bg-gray-700 text-gray-200 hover:bg-gray-600"
-                                : "bg-slate-100 text-[#0D1D3A] hover:bg-slate-200"
-                            }`}
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-600/12 hover:bg-emerald-600 text-emerald-700 hover:text-white dark:text-emerald-300 dark:hover:text-white font-semibold transition-colors cursor-pointer"
                           >
-                            <span>Preview</span>
-                            {isPreview ? <ChevronUp className="w-3 h-3" /> : <ChevronDown className="w-3 h-3" />}
+                            <Calculator className="w-3 h-3" />
+                            <span>{item.is_physical_eligible ? "Velas & Envío" : "Velas & Papers"}</span>
                           </button>
                           <button
                             type="button"

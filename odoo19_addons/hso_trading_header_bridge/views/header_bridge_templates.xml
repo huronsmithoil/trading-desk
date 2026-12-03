@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <odoo>
-    <template id="hso_header_auth_and_float_bridge" inherit_id="website.layout" name="HSO Trading Header Login/Dashboard &amp; Floating Buttons">
-        <!-- Inject responsive Phone + smart Login/Dashboard button into Odoo 18 header without touching page bodies -->
+    <template id="hso_header_auth_and_float_bridge" inherit_id="website.layout" name="HSO Trading Header Login/Dashboard &amp; Floating Buttons (Odoo 19)">
+        <!-- Inject responsive Phone + smart Login/Dashboard button into Odoo 19 header without touching page bodies -->
         <xpath expr="//header//ul[@id='top_menu']" position="after">
             <div id="hso-header-bridge-controls" class="hso-header-bridge-controls d-flex align-items-center ms-lg-3 gap-2">
                 <!-- Responsive Phone Link: full text >= 1150px, circular icon < 1150px -->
