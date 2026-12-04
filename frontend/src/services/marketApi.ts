@@ -592,6 +592,67 @@ export function getAssayPdfUrl(params: {
   return `/api/quotes/incoterms/assay-pdf?${search.toString()}`;
 }
 
+export interface QuoteSubmitPayload {
+  symbol: string;
+  market_mode: "physical" | "digital";
+  side: "buy" | "sell";
+  quantity: number;
+  incoterm?: QuoteIncoterm;
+  origin_hub?: string | null;
+  destination?: string | null;
+  transport_mode?: string | null;
+  executed_unit_price?: number;
+  total_notional_usd?: number;
+  integrity_hash?: string | null;
+  notes?: string | null;
+}
+
+export interface QuoteSubmitResponse {
+  ok: boolean;
+  quote_ref: string;
+  odoo_lead_id: number;
+  odoo_quote_id?: number | null;
+  partner_id: number;
+  synced_to_quote_model: boolean;
+  symbol: string;
+  asset_name: string;
+  market_mode: string;
+  side: string;
+  quantity: number;
+  unit: string;
+  executed_unit_price: number;
+  total_notional_usd: number;
+  integrity_hash: string;
+  kyc_gate: string;
+  observer_mode: boolean;
+}
+
+export interface QuoteHistoryItem {
+  lead_id: number;
+  quote_ref: string;
+  name: string;
+  expected_revenue: number;
+  stage: string;
+  team: string;
+  created_at: string;
+}
+
+export async function submitFuelTrackQuoteToOdoo(
+  payload: QuoteSubmitPayload
+): Promise<QuoteSubmitResponse> {
+  const resp = await httpClient.post<QuoteSubmitResponse>("/quotes/submit", payload);
+  return resp.data;
+}
+
+export async function listMyFuelTrackQuotes(limit = 20): Promise<{
+  odoo_connected: boolean;
+  total: number;
+  items: QuoteHistoryItem[];
+}> {
+  const resp = await httpClient.get("/quotes/mine", { params: { limit } });
+  return resp.data;
+}
+
 export async function submitKycExpress(payload: KycSubmitPayload): Promise<KycSubmitResponse> {
   const resp = await httpClient.post<KycSubmitResponse>("/auth/kyc/submit", payload);
   return resp.data;

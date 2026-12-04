@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
-import { AlertCircle, Calculator, CheckCircle2, Droplets, Layers, RefreshCw, ShieldCheck, X } from "lucide-react";
+import { AlertCircle, Calculator, CheckCircle2, Droplets, Layers, RefreshCw, Send, ShieldCheck, X } from "lucide-react";
+import toast from "react-hot-toast";
 import { extractApiError } from "../../services/httpClient";
 import {
   MarketItem,
@@ -8,6 +9,7 @@ import {
   QuotePreviewResponse,
   formatMarketPrice,
   previewFuelTrackQuote,
+  submitFuelTrackQuoteToOdoo,
 } from "../../services/marketApi";
 import { useTheme } from "../../context/ThemeContext";
 
@@ -31,6 +33,8 @@ const FuelTrackQuoteModal: React.FC<FuelTrackQuoteModalProps> = ({
   const [incoterm, setIncoterm] = useState<QuoteIncoterm>("FOB");
   const [quote, setQuote] = useState<QuotePreviewResponse | null>(null);
   const [loading, setLoading] = useState(false);
+  const [submittingOdoo, setSubmittingOdoo] = useState(false);
+  const [submittedRef, setSubmittedRef] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   useEffect(() => {
@@ -40,8 +44,36 @@ const FuelTrackQuoteModal: React.FC<FuelTrackQuoteModalProps> = ({
     setSide("buy");
     setQuantity(asset.unit.includes("gal") ? "10000" : "1000");
     setQuote(null);
+    setSubmittedRef(null);
     setErrorMsg(null);
   }, [asset, initialMode]);
+
+  const handleSubmitToOdoo = async () => {
+    if (!asset || !quote) return;
+    setSubmittingOdoo(true);
+    setErrorMsg(null);
+    try {
+      const res = await submitFuelTrackQuoteToOdoo({
+        symbol: quote.symbol,
+        market_mode: quote.market_mode,
+        side: quote.side,
+        quantity: quote.quantity,
+        incoterm: (quote.incoterm as QuoteIncoterm | null) || undefined,
+        origin_hub: quote.basin_hub || undefined,
+        executed_unit_price: quote.executed_unit_price,
+        total_notional_usd: quote.total_notional_usd,
+        integrity_hash: quote.integrity_hash,
+      });
+      setSubmittedRef(res.quote_ref);
+      toast.success(`Cotización ${res.quote_ref} registrada en Odoo CRM`);
+    } catch (err) {
+      const msg = extractApiError(err, "No se pudo registrar la cotización en Odoo.");
+      setErrorMsg(msg);
+      toast.error(msg);
+    } finally {
+      setSubmittingOdoo(false);
+    }
+  };
 
   const runPreview = async () => {
     if (!asset) return;
@@ -320,14 +352,37 @@ const FuelTrackQuoteModal: React.FC<FuelTrackQuoteModalProps> = ({
               )}
             </div>
 
-            <div className={`flex justify-end gap-2 px-6 py-4 border-t ${darkMode ? "border-gray-800" : "border-[#EAECEF]"}`}>
-              <button
-                type="button"
-                onClick={onClose}
-                className="px-4 py-2 rounded-xl bg-red-600 hover:bg-red-700 text-white text-xs font-bold cursor-pointer transition-colors"
-              >
-                Cerrar Cotizador
-              </button>
+            <div className={`flex flex-wrap items-center justify-between gap-2 px-6 py-4 border-t ${darkMode ? "border-gray-800" : "border-[#EAECEF]"}`}>
+              <div className="text-xs">
+                {submittedRef && (
+                  <span className="inline-flex items-center gap-1.5 font-bold text-emerald-600 dark:text-emerald-400">
+                    <CheckCircle2 className="w-4 h-4" />
+                    Registrada en Odoo: {submittedRef}
+                  </span>
+                )}
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={onClose}
+                  className={`px-4 py-2 rounded-xl border text-xs font-bold cursor-pointer transition-colors ${
+                    darkMode
+                      ? "border-gray-700 text-gray-200 hover:bg-gray-800"
+                      : "border-slate-200 text-gray-700 hover:bg-slate-100"
+                  }`}
+                >
+                  Cerrar
+                </button>
+                <button
+                  type="button"
+                  disabled={!quote || loading || submittingOdoo}
+                  onClick={handleSubmitToOdoo}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-red-600 hover:bg-red-700 disabled:opacity-50 text-white text-xs font-bold cursor-pointer transition-colors"
+                >
+                  <Send className="w-3.5 h-3.5" />
+                  <span>{submittingOdoo ? "Enviando a Odoo..." : "Registrar Cotización en Odoo"}</span>
+                </button>
+              </div>
             </div>
           </motion.div>
         </motion.div>

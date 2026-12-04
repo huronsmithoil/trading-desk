@@ -199,14 +199,21 @@ class KycSubmitResponse(BaseModel):
     ok: bool = True
     submission_id: int
     kyc_status: str
+    kyc_gate: str = "G0"
     document_type: str
     front_sha256: str
     back_sha256: str | None = None
     submitted_at: str
+    odoo_synced: bool = False
+    odoo_partner_id: str | None = None
+    odoo_attachment_ids: list[int] = Field(default_factory=list)
 
 
 class KycStatusResponse(BaseModel):
     kyc_status: str
+    kyc_gate: str = "G0"
+    observer_mode: bool = True
+    odoo_partner_id: str | None = None
     has_submission: bool
     document_type: str | None = None
     document_number: str | None = None
