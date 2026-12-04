@@ -40,6 +40,7 @@ interface InteractiveFreightMapProps {
   distanceKm?: number;
   transitTime?: string;
   landedPriceBbl?: number;
+  activeZoneId?: string;
   onSelectDestination: (selection: MapDestinationSelection) => void;
 }
 
@@ -57,36 +58,43 @@ const KEY_HUB_STATES = new Set([
 const QUICK_CORRIDORS: Array<{
   label: string;
   sub: string;
+  matchTokens: string[];
   selection: MapDestinationSelection;
 }> = [
   {
     label: "Houston USGC",
     sub: "Pipeline · Gulf Hub",
+    matchTokens: ["houston", "usgc"],
     selection: { destinationName: "Houston, Texas, USA", zoneId: "HOUSTON_USGC", suggestedMode: "pipeline" },
   },
   {
     label: "New York Harbor",
     sub: "Marine Barge · PADD 1",
+    matchTokens: ["new york", "nyh", "newark"],
     selection: { destinationName: "New York Harbor, NY, USA", zoneId: "NYH_PADD1", suggestedMode: "marine_barge" },
   },
   {
     label: "Rotterdam (ARA)",
     sub: "Ocean Tanker · EU",
+    matchTokens: ["rotterdam", "amsterdam", "ara"],
     selection: { destinationName: "Rotterdam, Netherlands", zoneId: "ROTTERDAM_ARA", suggestedMode: "ocean_tanker" },
   },
   {
     label: "Singapore Jurong",
     sub: "VLCC · Asia-Pacific",
+    matchTokens: ["singapore", "singapur", "jurong"],
     selection: { destinationName: "Singapore, Jurong Hub", zoneId: "SINGAPORE_HUB", suggestedMode: "ocean_tanker" },
   },
   {
     label: "Cartagena, CO",
     sub: "Aframax · Caribbean",
+    matchTokens: ["cartagena"],
     selection: { destinationName: "Cartagena, Colombia", zoneId: "CARTAGENA_COL", suggestedMode: "ocean_tanker" },
   },
   {
     label: "Veracruz, MX",
     sub: "Tanker · Gulf of Mexico",
+    matchTokens: ["veracruz"],
     selection: { destinationName: "Veracruz, Mexico", zoneId: "VERACRUZ_MEX", suggestedMode: "ocean_tanker" },
   },
 ];
@@ -111,6 +119,15 @@ function isCoordInUS(lat: number, lon: number) {
   return lat >= 24.0 && lat <= 50.0 && lon >= -126.0 && lon <= -66.0;
 }
 
+function hasToken(haystack: string, token: string): boolean {
+  if (!haystack || !token) return false;
+  if (token.length <= 4) {
+    const escaped = token.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    return new RegExp(`(^|[^a-z0-9])${escaped}($|[^a-z0-9])`, "i").test(haystack);
+  }
+  return haystack.includes(token);
+}
+
 function resolveUSStateCode(textRaw: string, lat: number, lon: number): string | null {
   const s = (textRaw || "").toLowerCase();
   const matchers: Array<[string, string[]]> = [
@@ -130,9 +147,26 @@ function resolveUSStateCode(textRaw: string, lat: number, lon: number): string |
     ["FL", ["florida", "miami", "tampa", "port everglades", "jacksonville"]],
     ["WA", ["washington", "seattle", "anacortes", "ferndale"]],
     ["GA", ["georgia", "savannah", "atlanta"]],
+    ["ME", ["maine", "portland, me"]],
+    ["OR", ["oregon", "portland, or"]],
+    ["AK", ["alaska", "valdez", "prudhoe"]],
+    ["AL", ["alabama", "mobile, al"]],
+    ["VA", ["virginia", "norfolk"]],
+    ["MD", ["maryland", "baltimore"]],
+    ["DE", ["delaware", "delaware city"]],
+    ["OH", ["ohio", "toledo", "lima, oh"]],
+    ["MI", ["michigan", "detroit"]],
+    ["MN", ["minnesota", "clearbrook", "duluth"]],
+    ["IN", ["indiana", "whiting"]],
+    ["KY", ["kentucky", "catlettsburg"]],
+    ["TN", ["tennessee", "memphis"]],
+    ["NC", ["north carolina", "wilmington, nc"]],
+    ["SC", ["south carolina", "charleston, sc"]],
+    ["MA", ["massachusetts", "boston"]],
+    ["CT", ["connecticut", "new haven"]],
   ];
   for (const [code, keys] of matchers) {
-    if (keys.some((k) => s.includes(k))) return code;
+    if (keys.some((k) => hasToken(s, k))) return code;
   }
   if (isCoordInUS(lat, lon)) {
     const pt = usLatLonToXY(lat, lon);
@@ -152,34 +186,73 @@ function resolveUSStateCode(textRaw: string, lat: number, lon: number): string |
 
 function resolveCountryIso(textRaw: string, lat: number, lon: number): string {
   const s = (textRaw || "").toLowerCase();
-  const matchers: Array<[string, string[]]> = [
-    ["USA", ["united states", "ee.uu", "usa", "u.s.", "texas", "louisiana", "oklahoma", "new york", "california", "florida", "houston", "cushing", "padd"]],
+  // Match explicit non-US sovereign countries and key maritime hubs BEFORE US states/fallback
+  const nonUsMatchers: Array<[string, string[]]> = [
+    ["CAN", ["canada", "canadá", "alberta", "hardisty", "edmonton", "burnaby", "montreal", "saint john", "canaport", "irving", "new brunswick", "halifax", "nova scotia", "toronto", "vancouver", "quebec", "sarnia", "ontario", "calgary", "saskatchewan"]],
+    ["MEX", ["mexico", "méxico", "veracruz", "tuxpan", "coatzacoalcos", "dos bocas", "salina cruz", "manzanillo", "lazaro cardenas", "pajaritos"]],
+    ["COL", ["colombia", "cartagena", "coveñas", "covenas", "barranquilla", "bogota", "buenaventura", "tumaco", "santa marta"]],
     ["NLD", ["netherlands", "paises bajos", "países bajos", "rotterdam", "amsterdam", "ara"]],
-    ["GBR", ["united kingdom", "reino unido", "sullom voe", "brent", "london", "hound point"]],
-    ["NOR", ["norway", "noruega", "mongstad", "sture", "ekofisk", "troll"]],
-    ["COL", ["colombia", "cartagena", "coveñas", "covenas", "barranquilla", "bogota", "buenaventura"]],
-    ["MEX", ["mexico", "méxico", "veracruz", "tuxpan", "coatzacoalcos", "dos bocas", "salina cruz"]],
-    ["BRA", ["brazil", "brasil", "santos", "paranagua", "rio de janeiro", "buzios"]],
-    ["PAN", ["panama", "panamá", "balboa", "cristobal", "colon"]],
-    ["ESP", ["spain", "españa", "algeciras", "bilbao", "barcelona"]],
-    ["ARE", ["emirates", "emiratos", "fujairah", "dubai", "abu dhabi", "jebel ali"]],
-    ["SAU", ["saudi", "arabia", "ras tanura", "yanbu", "juaymah"]],
-    ["OMN", ["oman", "omán", "mina al fahal", "sohar"]],
+    ["GBR", ["united kingdom", "reino unido", "sullom voe", "brent", "london", "hound point", "uk", "milford haven", "fawley", "scapa flow"]],
+    ["NOR", ["norway", "noruega", "mongstad", "sture", "ekofisk", "troll", "slagen"]],
+    ["BRA", ["brazil", "brasil", "santos", "paranagua", "rio de janeiro", "buzios", "angra dos reis", "suape", "sao sebastiao"]],
+    ["PAN", ["panama", "panamá", "balboa", "cristobal", "colon", "charco azul"]],
+    ["ESP", ["spain", "españa", "algeciras", "bilbao", "barcelona", "cartagena, spain", "huelva", "tarragona"]],
+    ["ARE", ["emirates", "emiratos", "fujairah", "dubai", "abu dhabi", "jebel ali", "ruwais"]],
+    ["SAU", ["saudi", "arabia", "ras tanura", "yanbu", "juaymah", "jubail"]],
+    ["OMN", ["oman", "omán", "mina al fahal", "sohar", "duqm"]],
     ["SGP", ["singapore", "singapur", "jurong"]],
-    ["CHN", ["china", "shanghai", "qingdao", "ningbo", "zhoushan", "dalian"]],
-    ["JPN", ["japan", "japón", "tokyo", "yokohama", "chiba"]],
-    ["KOR", ["korea", "corea", "ulsan", "yeosu", "incheon"]],
-    ["IND", ["india", "jamnagar", "mumbai", "paradip", "vadinar"]],
-    ["CAN", ["canada", "canadá", "alberta", "hardisty", "edmonton", "burnaby", "montreal"]],
-    ["VEN", ["venezuela", "jose", "amuay", "maracaibo"]],
-    ["ARG", ["argentina", "bahia blanca", "vaca muerta", "buenos aires"]],
-    ["CHL", ["chile", "quintero", "san vicente", "valparaiso"]],
-    ["PER", ["peru", "perú", "callao", "talara"]],
-    ["NGA", ["nigeria", "bonny", "forcados", "qua iboe", "lagos"]],
+    ["CHN", ["china", "shanghai", "qingdao", "ningbo", "zhoushan", "dalian", "tianjin", "guangzhou"]],
+    ["JPN", ["japan", "japón", "tokyo", "yokohama", "chiba", "nagoya", "osaka"]],
+    ["KOR", ["korea", "corea", "ulsan", "yeosu", "incheon", "busan", "daesan"]],
+    ["IND", ["india", "jamnagar", "mumbai", "paradip", "vadinar", "chennai", "kochi"]],
+    ["VEN", ["venezuela", "jose", "amuay", "maracaibo", "puerto la cruz"]],
+    ["ARG", ["argentina", "bahia blanca", "vaca muerta", "buenos aires", "campana"]],
+    ["CHL", ["chile", "quintero", "san vicente", "valparaiso", "mejillones"]],
+    ["PER", ["peru", "perú", "callao", "talara", "pisco"]],
+    ["NGA", ["nigeria", "bonny", "forcados", "qua iboe", "lagos", "escravos"]],
+    ["FRA", ["france", "francia", "fos-sur-mer", "le havre", "marseille", "donges"]],
+    ["DEU", ["germany", "alemania", "wilhelmshaven", "hamburg", "brunsbuttel"]],
+    ["ITA", ["italy", "italia", "augusta", "trieste", "sarroch", "milazzo", "genoa"]],
+    ["BEL", ["belgium", "bélgica", "antwerp", "amberes", "zeebrugge"]],
+    ["QAT", ["qatar", "ras laffan", "mesaieed"]],
+    ["KWT", ["kuwait", "mina al ahmadi", "shuaiba"]],
+    ["IRQ", ["iraq", "basra", "al basrah", "khor al amaya"]],
+    ["EGY", ["egypt", "egipto", "ain sukhna", "sidi kerir", "suez", "alexandria"]],
+    ["AUS", ["australia", "kwinana", "geelong", "gladstone", "dampier"]],
+    ["MYS", ["malaysia", "malasia", "pengerang", "port klang", "tanjung pelepas"]],
+    ["IDN", ["indonesia", "cilacap", "balikpapan", "dumai", "jakarta"]],
+    ["ECU", ["ecuador", "balao", "esmeraldas", "guayaquil"]],
+    ["DOM", ["dominican", "república dominicana", "haina", "caucedo"]],
+    ["TUR", ["turkey", "türkiye", "turquía", "ceyhan", "izmir", "aliaga"]],
+    ["GRC", ["greece", "grecia", "piraeus", "agii theodori", "elefsis"]],
+    ["ZAF", ["south africa", "sudáfrica", "durban", "cape town", "saldanha"]],
+    ["TTO", ["trinidad", "point fortin", "pointe-a-pierre"]],
+    ["PRT", ["portugal", "sines", "leixoes"]],
+    ["SWE", ["sweden", "suecia", "gothenburg", "lysekil"]],
+    ["POL", ["poland", "polonia", "gdansk"]],
+    ["IRL", ["ireland", "irlanda", "whiddy", "dublin"]],
   ];
-  for (const [iso, keys] of matchers) {
-    if (keys.some((k) => s.includes(k))) return iso;
+  for (const [iso, keys] of nonUsMatchers) {
+    if (keys.some((k) => hasToken(s, k))) return iso;
   }
+
+  for (const ct of Object.values(FUELTRACK_GEO_MAPS.worldCountries)) {
+    if (ct.id === "USA") continue;
+    if (ct.name.length > 3 && hasToken(s, ct.name.toLowerCase())) {
+      return ct.id;
+    }
+  }
+
+  const usTokens = [
+    "united states", "ee.uu", "estados unidos", "usa", "u.s.",
+    "texas", "louisiana", "oklahoma", "new york", "california", "florida",
+    "houston", "cushing", "padd", "eagle ford", "permian", "bakken",
+    "north dakota", "new mexico", "wyoming", "colorado", "mississippi",
+    "new jersey", "pennsylvania", "illinois", "washington", "georgia",
+    "alabama", "alaska", "maine", "delaware", "virginia", "michigan", "ohio", "minnesota",
+  ];
+  if (usTokens.some((k) => hasToken(s, k))) return "USA";
+
   const pt = worldLatLonToXY(lat, lon);
   let bestIso = "USA";
   let bestD = Infinity;
@@ -209,6 +282,7 @@ const InteractiveFreightMap: React.FC<InteractiveFreightMapProps> = ({
   distanceKm = 716,
   transitTime = "1.4 días",
   landedPriceBbl,
+  activeZoneId = "",
   onSelectDestination,
 }) => {
   const { darkMode } = useTheme();
@@ -223,8 +297,8 @@ const InteractiveFreightMap: React.FC<InteractiveFreightMapProps> = ({
     [destName, destCountryOrState, destLat, destLon]
   );
   const bothInUS = useMemo(
-    () => (origIso === "USA" && destIso === "USA") || (isCoordInUS(originLat, originLon) && isCoordInUS(destLat, destLon)),
-    [origIso, destIso, originLat, originLon, destLat, destLon]
+    () => origIso === "USA" && destIso === "USA",
+    [origIso, destIso]
   );
 
   const origStateCode = useMemo(
@@ -799,13 +873,18 @@ const InteractiveFreightMap: React.FC<InteractiveFreightMapProps> = ({
         <span className={`text-[10px] font-bold uppercase tracking-wider mr-1 ${darkMode ? "text-gray-400" : "text-[#646E82]"}`}>
           Corredores Rápidos:
         </span>
-        {QUICK_CORRIDORS.map((c) => (
+        {QUICK_CORRIDORS.map((c) => {
+          const destLower = destName.toLowerCase();
+          const isMatched =
+            (activeZoneId === c.selection.zoneId && c.matchTokens.some((t) => hasToken(destLower, t))) ||
+            c.matchTokens.some((t) => hasToken(destLower, t));
+          return (
           <button
             key={c.label}
             type="button"
             onClick={() => onSelectDestination(c.selection)}
             className={`px-2.5 py-1 rounded-lg border text-[11px] font-semibold transition-colors cursor-pointer ${
-              destName.toLowerCase().includes(c.label.split(" ")[0].toLowerCase())
+              isMatched
                 ? "border-red-600 bg-red-600/10 text-red-600 dark:text-red-400"
                 : darkMode
                 ? "border-gray-700 bg-gray-800 text-gray-300 hover:border-red-500/50"
@@ -814,7 +893,8 @@ const InteractiveFreightMap: React.FC<InteractiveFreightMapProps> = ({
           >
             {c.label}
           </button>
-        ))}
+          );
+        })}
       </div>
     </div>
   );

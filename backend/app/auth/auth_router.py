@@ -11,13 +11,15 @@ from pathlib import Path
 from urllib.parse import quote
 
 import jwt
-from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, Response, status
+from fastapi.responses import RedirectResponse
 from sqlalchemy.orm import Session
 
 from app.auth.auth_schemas import (
     ActivationCompleteRequest,
     ActivationInfoResponse,
     ForgotPasswordRequest,
+    KycGateWebhookPayload,
     KycStatusResponse,
     KycSubmitRequest,
     KycSubmitResponse,
@@ -46,9 +48,20 @@ from app.auth.security_passwords import DUMMY_BCRYPT_HASH, hash_password, verify
 from app.config import settings
 from app.db.database import get_db
 from app.db.models import ActivationToken, KycSubmission, PasswordResetToken, SessionToken, User
+from app.integrations.odoo_bridge import (
+    exchange_odoo_sso_code,
+    fetch_partner_kyc_gate,
+    gate_to_kyc_status,
+    is_observer_gate,
+    is_odoo_configured,
+    sync_kyc_submission_to_odoo,
+    sync_signup_to_odoo,
+    verify_hmac_hex,
+)
 from app.services.mailer import HSOTradingMailer, get_mailer
 
 router = APIRouter(prefix="/auth", tags=["auth"])
+desk_bridge_router = APIRouter(prefix="/desk", tags=["odoo_bridge"])
 logger = logging.getLogger("app.auth")
 
 
@@ -145,16 +158,23 @@ def _get_current_user(request: Request, db: Session = Depends(get_db)) -> User:
     try:
         claims = decode_access_token(token)
         user_id = int(claims["sub"])
+        sid = claims.get("sid")
     except (jwt.InvalidTokenError, KeyError, ValueError):
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid or expired token")
 
+    if sid is not None and str(sid).isdigit():
+        sess = db.query(SessionToken).filter(SessionToken.id == int(sid)).first()
+        if sess is not None and sess.revoked_at is not None:
+            raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Session revoked")
+
     user = db.query(User).filter(User.id == user_id).first()
-    if not user or not user.is_active:
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="User inactive or not found")
+    if not user or not user.is_active or user.kyc_gate == "G7":
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="User inactive or revoked")
     return user
 
 
 def _serialize_user(user: User) -> dict:
+    gate = getattr(user, "kyc_gate", "G0") or "G0"
     return {
         "id": user.id,
         "email": user.email,
@@ -169,6 +189,10 @@ def _serialize_user(user: User) -> dict:
         "employee_count": user.employee_count,
         "account_type": user.account_type,
         "kyc_status": user.kyc_status,
+        "kyc_gate": gate,
+        "observer_mode": is_observer_gate(gate),
+        "odoo_partner_id": user.odoo_partner_id,
+        "odoo_lead_id": user.odoo_lead_id,
         "is_active": user.is_active,
     }
 
@@ -260,6 +284,17 @@ def public_signup(
     db.add(user)
     db.commit()
     db.refresh(user)
+
+    # Sincronización no bloqueante con Odoo 19 Demo (res.partner + crm.lead)
+    partner_id, lead_id, odoo_gate = sync_signup_to_odoo(user)
+    if partner_id or lead_id:
+        user.odoo_partner_id = partner_id
+        user.odoo_lead_id = lead_id
+        user.kyc_gate = odoo_gate
+        user.kyc_status = gate_to_kyc_status(odoo_gate)
+        db.add(user)
+        db.commit()
+        db.refresh(user)
 
     raw_token = gen_raw_token()
     expires_at = exp_at()
@@ -415,6 +450,17 @@ def login(
             detail="ACCOUNT_NOT_ACTIVATED",
         )
 
+    if user.odoo_partner_id:
+        remote_gate = fetch_partner_kyc_gate(user.odoo_partner_id)
+        if remote_gate:
+            user.kyc_gate = remote_gate
+            user.kyc_status = gate_to_kyc_status(remote_gate)
+            db.add(user)
+            db.commit()
+
+    if user.kyc_gate == "G7":
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="KYC_REVOKED")
+
     return _issue_session_tokens(db, user, request, response)
 
 
@@ -462,11 +508,17 @@ def session_check(request: Request, db: Session = Depends(get_db)) -> SessionChe
     try:
         claims = decode_access_token(token)
         user_id = int(claims["sub"])
+        sid = claims.get("sid")
     except (jwt.InvalidTokenError, KeyError, ValueError):
         return SessionCheckResponse(authenticated=False, user=None)
 
+    if sid is not None and str(sid).isdigit():
+        sess = db.query(SessionToken).filter(SessionToken.id == int(sid)).first()
+        if sess is not None and sess.revoked_at is not None:
+            return SessionCheckResponse(authenticated=False, user=None)
+
     user = db.query(User).filter(User.id == user_id, User.is_active.is_(True)).first()
-    if not user:
+    if not user or user.kyc_gate == "G7":
         return SessionCheckResponse(authenticated=False, user=None)
     return SessionCheckResponse(authenticated=True, user=_serialize_user(user))
 
@@ -530,8 +582,16 @@ def logout(
 
 
 @router.get("/profile", response_model=ProfileResponse)
-def get_profile(user: User = Depends(_get_current_user)) -> ProfileResponse:
-    """Return authenticated user profile."""
+def get_profile(user: User = Depends(_get_current_user), db: Session = Depends(get_db)) -> ProfileResponse:
+    """Return authenticated user profile synced with Odoo 19 KYC gate when enabled."""
+    if user.odoo_partner_id:
+        remote_gate = fetch_partner_kyc_gate(user.odoo_partner_id)
+        if remote_gate and remote_gate != user.kyc_gate:
+            user.kyc_gate = remote_gate
+            user.kyc_status = gate_to_kyc_status(remote_gate)
+            db.add(user)
+            db.commit()
+    gate = getattr(user, "kyc_gate", "G0") or "G0"
     return ProfileResponse(
         id=user.id,
         email=user.email,
@@ -546,6 +606,10 @@ def get_profile(user: User = Depends(_get_current_user)) -> ProfileResponse:
         employee_count=user.employee_count,
         account_type=user.account_type,
         kyc_status=user.kyc_status,
+        kyc_gate=gate,
+        observer_mode=is_observer_gate(gate),
+        odoo_partner_id=user.odoo_partner_id,
+        odoo_lead_id=user.odoo_lead_id,
         is_active=user.is_active,
     )
 
@@ -629,6 +693,140 @@ def reset_password(body: ResetPasswordRequest, db: Session = Depends(get_db)) ->
     return {"success": True, "message": "Your password has been successfully reset."}
 
 
+async def _handle_kyc_gate_webhook(
+    request: Request,
+    x_hso_signature: str,
+    db: Session,
+) -> dict:
+    """Procesa webhook HMAC desde Odoo hso_kyc_gates y revoca sesiones en G7."""
+    raw = await request.body()
+    if not verify_hmac_hex(settings.ODOO_KYC_WEBHOOK_SECRET, raw, x_hso_signature):
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid HMAC signature")
+
+    payload = KycGateWebhookPayload.model_validate_json(raw)
+    users = db.query(User).filter(User.odoo_partner_id == str(payload.partner_id)).all()
+    now = datetime.now(timezone.utc)
+    revoked_sessions = 0
+    for user in users:
+        user.kyc_gate = payload.kyc_gate
+        user.kyc_status = gate_to_kyc_status(payload.kyc_gate)
+        db.add(user)
+        if payload.kyc_gate == "G7":
+            revoked_sessions += (
+                db.query(SessionToken)
+                .filter(SessionToken.user_id == user.id, SessionToken.revoked_at.is_(None))
+                .update(
+                    {"revoked_at": now, "revoke_reason": payload.revoked_reason or "odoo_kyc_gate_g7"},
+                    synchronize_session=False,
+                )
+            )
+    db.commit()
+    return {
+        "status": "ok",
+        "partner_id": payload.partner_id,
+        "updated_users": len(users),
+        "revoked_sessions": revoked_sessions,
+        "kyc_gate": payload.kyc_gate,
+    }
+
+
+@router.post("/webhooks/kyc-gate")
+async def auth_kyc_gate_webhook(
+    request: Request,
+    x_hso_signature: str = Header(default="", alias="X-HSO-Signature"),
+    db: Session = Depends(get_db),
+) -> dict:
+    return await _handle_kyc_gate_webhook(request, x_hso_signature, db)
+
+
+@desk_bridge_router.post("/webhooks/kyc-gate")
+async def desk_kyc_gate_webhook(
+    request: Request,
+    x_hso_signature: str = Header(default="", alias="X-HSO-Signature"),
+    db: Session = Depends(get_db),
+) -> dict:
+    return await _handle_kyc_gate_webhook(request, x_hso_signature, db)
+
+
+@desk_bridge_router.get("/auth/callback")
+def desk_odoo_sso_callback(
+    request: Request,
+    code: str = Query(..., min_length=6),
+    next_path: str = Query(default="/home", alias="next"),
+    db: Session = Depends(get_db),
+):
+    """Canjea el código SSO 30 s emitido por Odoo hso_desk_bridge y abre sesión en /desk/home."""
+    try:
+        odoo_user = exchange_odoo_sso_code(code)
+    except Exception:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid or expired Odoo SSO code")
+
+    email = str(odoo_user.get("email") or "").strip().lower()
+    partner_id = str(odoo_user.get("partner_id") or "")
+    kyc_gate = str(odoo_user.get("kyc_gate") or "G0").upper()
+    if not email:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Odoo SSO payload missing email")
+
+    user = db.query(User).filter(User.email == email).first()
+    if not user:
+        full_name = str(odoo_user.get("full_name") or email.split("@")[0]).strip()
+        parts = full_name.split(" ", 1)
+        user = User(
+            email=email,
+            password_hash=hash_password(secrets.token_urlsafe(32)),
+            role="user",
+            is_superadmin=False,
+            is_active=True,
+            first_name=parts[0],
+            last_name=parts[1] if len(parts) > 1 else "",
+            odoo_partner_id=partner_id or None,
+            kyc_gate=kyc_gate,
+            kyc_status=gate_to_kyc_status(kyc_gate),
+        )
+        db.add(user)
+    else:
+        user.is_active = True
+        if partner_id:
+            user.odoo_partner_id = partner_id
+        user.kyc_gate = kyc_gate
+        user.kyc_status = gate_to_kyc_status(kyc_gate)
+        db.add(user)
+    db.commit()
+    db.refresh(user)
+
+    if kyc_gate == "G7" or bool(odoo_user.get("revoked")):
+        now = datetime.now(timezone.utc)
+        db.query(SessionToken).filter(
+            SessionToken.user_id == user.id,
+            SessionToken.revoked_at.is_(None),
+        ).update({"revoked_at": now, "revoke_reason": "odoo_kyc_gate_g7"}, synchronize_session=False)
+        db.commit()
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Account access has been suspended or revoked (KYC Gate G7).",
+        )
+
+    allowed_spa_paths = {"/", "/home"}
+    clean_next = next_path if (next_path.startswith("/") and not next_path.startswith("//")) else "/home"
+    safe_next = clean_next if clean_next in allowed_spa_paths else "/home"
+    target = f"{settings.FRONTEND_URL.rstrip('/')}{safe_next}"
+    redirect_resp = RedirectResponse(url=target, status_code=status.HTTP_302_FOUND)
+    _issue_session_tokens(db, user, request, redirect_resp)
+    return redirect_resp
+
+
+@desk_bridge_router.get("/health")
+def desk_bridge_health() -> dict:
+    """Telemetría de enlace entre trading-desk-develop y Odoo 19 Demo."""
+    return {
+        "status": "ok",
+        "odoo_configured": is_odoo_configured(),
+        "odoo_sync_enabled": settings.ODOO_SYNC_ENABLED,
+        "execution_mode": settings.DESK_EXECUTION_MODE,
+        "market_source": "FuelTrack",
+    }
+
+
 _MAX_KYC_FILE_BYTES = 5 * 1024 * 1024
 
 
@@ -710,6 +908,30 @@ def submit_kyc_express(
         status="PENDING_REVIEW",
     )
     user.kyc_status = "PENDING_REVIEW"
+
+    odoo_sync = sync_kyc_submission_to_odoo(
+        user=user,
+        document_type=body.document_type,
+        document_number=body.document_number,
+        full_name=body.full_name,
+        front_filename=f_name,
+        front_mime=f_mime,
+        front_sha256=f_sha,
+        front_image_base64=body.front_image_base64,
+        back_filename=b_name,
+        back_mime=b_mime,
+        back_sha256=b_sha,
+        back_image_base64=body.back_image_base64,
+    )
+    if odoo_sync.get("partner_id") and not user.odoo_partner_id:
+        user.odoo_partner_id = str(odoo_sync["partner_id"])
+    if odoo_sync.get("odoo_synced") and odoo_sync.get("kyc_gate"):
+        user.kyc_gate = str(odoo_sync["kyc_gate"])
+        if user.kyc_gate in ("G5", "G6"):
+            user.kyc_status = "APPROVED"
+        elif user.kyc_gate == "G7":
+            user.kyc_status = "REVOKED"
+
     db.add(submission)
     db.add(user)
     db.commit()
@@ -724,10 +946,14 @@ def submit_kyc_express(
         ok=True,
         submission_id=submission.id,
         kyc_status=user.kyc_status,
+        kyc_gate=user.kyc_gate or "G0",
         document_type=submission.document_type,
         front_sha256=submission.front_sha256,
         back_sha256=submission.back_sha256,
         submitted_at=submitted_iso,
+        odoo_synced=bool(odoo_sync.get("odoo_synced")),
+        odoo_partner_id=user.odoo_partner_id,
+        odoo_attachment_ids=list(odoo_sync.get("attachment_ids") or []),
     )
 
 
@@ -736,7 +962,17 @@ def get_kyc_status(
     db: Session = Depends(get_db),
     user: User = Depends(_get_current_user),
 ) -> KycStatusResponse:
-    """Return latest KYC submission audit metadata for the authenticated user."""
+    """Return latest KYC submission audit metadata synced with Odoo 19 KYC gate."""
+    if user.odoo_partner_id:
+        remote_gate = fetch_partner_kyc_gate(user.odoo_partner_id)
+        if remote_gate and remote_gate != user.kyc_gate:
+            user.kyc_gate = remote_gate
+            if remote_gate in ("G5", "G6", "G7"):
+                user.kyc_status = gate_to_kyc_status(remote_gate)
+            db.add(user)
+            db.commit()
+
+    gate = user.kyc_gate or "G0"
     latest = (
         db.query(KycSubmission)
         .filter(KycSubmission.user_id == user.id)
@@ -744,10 +980,19 @@ def get_kyc_status(
         .first()
     )
     if not latest:
-        return KycStatusResponse(kyc_status=user.kyc_status, has_submission=False)
+        return KycStatusResponse(
+            kyc_status=user.kyc_status,
+            kyc_gate=gate,
+            observer_mode=is_observer_gate(gate),
+            odoo_partner_id=user.odoo_partner_id,
+            has_submission=False,
+        )
 
     return KycStatusResponse(
         kyc_status=user.kyc_status,
+        kyc_gate=gate,
+        observer_mode=is_observer_gate(gate),
+        odoo_partner_id=user.odoo_partner_id,
         has_submission=True,
         document_type=latest.document_type,
         document_number=latest.document_number,

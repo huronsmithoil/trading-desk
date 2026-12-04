@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from typing import Generator
 
-from sqlalchemy import create_engine, event
+from sqlalchemy import create_engine, event, inspect, text
 from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
 
 from app.config import settings
@@ -45,7 +45,13 @@ def get_db() -> Generator[Session, None, None]:
 
 
 def init_db() -> None:
-    """Create all registered ORM tables if they do not exist."""
+    """Create all registered ORM tables and apply lightweight SQLite column upgrades."""
     from app.db import models  # noqa: F401
 
     Base.metadata.create_all(bind=engine)
+    inspector = inspect(engine)
+    if "user" in inspector.get_table_names():
+        cols = {col["name"] for col in inspector.get_columns("user")}
+        if "kyc_gate" not in cols:
+            with engine.begin() as conn:
+                conn.execute(text("ALTER TABLE user ADD COLUMN kyc_gate VARCHAR(8) NOT NULL DEFAULT 'G0'"))

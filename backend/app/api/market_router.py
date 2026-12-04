@@ -58,12 +58,12 @@ def markets_overview(
     client = get_fueltrack_client()
     snapshot = client.get_markets_snapshot()
 
-    all_items = list(snapshot["items"])
+    all_items = [dict(item, source="FuelTrack Price") for item in snapshot["items"]]
     physical_items = [item for item in all_items if item["is_physical_eligible"]]
     scoped_items = physical_items if scope == "physical" else all_items
 
     categories = sorted({item["category"] for item in scoped_items if item.get("category")})
-    sources = sorted({item["source"] for item in scoped_items if item.get("source")})
+    sources = ["FuelTrack Price"] if scoped_items else []
 
     filtered = scoped_items
     if category and category.strip().lower() not in ("all", "todos", ""):
@@ -106,7 +106,7 @@ def markets_overview(
         counts=counts,
         categories=categories,
         sources=sources,
-        benchmarks=snapshot["benchmarks"][:4],
+        benchmarks=[dict(item, source="FuelTrack Price") for item in snapshot["benchmarks"][:4]],
         items=filtered[:limit],
     )
 
@@ -219,3 +219,33 @@ def market_news(
     response.headers["X-Source-Status"] = data["source_status"]
     response.headers["Cache-Control"] = "public, max-age=30, stale-while-revalidate=120"
     return NewsResponse(**data)
+
+
+@router.get("/desk/market/prices")
+def desk_ticker_prices(request: Request, response: Response) -> dict:
+    """Endpoint compatible con el Live Ticker de hso_website_public en Odoo 19 (fuente exclusiva FuelTrack)."""
+    _enforce_rate_limit(request, "ticker", settings.MARKET_RATE_LIMIT_PER_MIN)
+    snapshot = get_fueltrack_client().get_markets_snapshot()
+    is_stale = snapshot["source_status"] != "LIVE"
+    as_of = snapshot["as_of_utc"]
+    ticker_items = []
+    for item in snapshot["items"][:12]:
+        raw_unit = str(item.get("unit") or "BBL").upper()
+        unit = "GAL" if "GAL" in raw_unit else ("MT" if "MT" in raw_unit else "BBL")
+        ticker_items.append(
+            {
+                "symbol": item["symbol"],
+                "name": item["name"],
+                "category": item.get("category") or "Crude",
+                "price": f"{float(item.get('price') or 0.0):.2f}",
+                "change_pct": float(item.get("change_pct") or 0.0),
+                "unit": unit,
+                "currency": "USD",
+                "source": "FuelTrack",
+                "timestamp_utc": as_of,
+                "is_stale": is_stale,
+            }
+        )
+    response.headers["X-Cache"] = snapshot["cache_status"]
+    response.headers["X-Source-Status"] = snapshot["source_status"]
+    return {"items": ticker_items, "is_stale": is_stale, "source": "FuelTrack"}

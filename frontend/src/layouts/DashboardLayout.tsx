@@ -137,7 +137,7 @@ const DashboardLayout: React.FC<DashboardLayoutProps> = ({
             transition={{ type: "spring", stiffness: 400, damping: 18 }}
             className="grid size-10 shrink-0 place-content-center rounded-xl"
           >
-            <img src="/Icon.png" alt="HSO Trading" className="size-7 object-contain" />
+            <img src={`${import.meta.env.BASE_URL}Icon.png`} alt="HSO Trading" className="size-7 object-contain" />
           </motion.div>
 
           {!isCompact && (

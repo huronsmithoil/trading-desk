@@ -32,6 +32,7 @@ class User(Base):
     role: Mapped[str] = mapped_column(String(16), nullable=False, default="user", index=True)
     is_superadmin: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     kyc_status: Mapped[str] = mapped_column(String(32), nullable=False, default="UNVERIFIED", index=True)
+    kyc_gate: Mapped[str] = mapped_column(String(8), nullable=False, default="G0", index=True)
     is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
 
     # Optional Odoo linkage for idempotency/audit

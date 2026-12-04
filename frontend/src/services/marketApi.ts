@@ -202,7 +202,13 @@ export type IncotermRule =
   | "DDP";
 
 export type IncotermTransportMode = "auto" | "truck" | "pipeline" | "marine_barge" | "ocean_tanker";
-export type IncotermLotTier = "truck_tanker" | "pipeline_batch" | "marine_cargo";
+export type IncotermLotTier =
+  | "truck_tanker"
+  | "jobber_fleet"
+  | "pipeline_batch"
+  | "barge_convoy"
+  | "marine_cargo"
+  | "vlcc_cargo";
 
 export interface IncotermMetadataNode {
   id: string;
@@ -218,6 +224,7 @@ export interface IncotermOriginFacility {
   id: string;
   name: string;
   state?: string;
+  country?: string;
   city?: string;
   facility_type?: string;
   operator?: string;
@@ -226,6 +233,9 @@ export interface IncotermOriginFacility {
   lon?: number;
   fob_diff_usd_bbl?: number;
   estimated_freight_bbl?: number;
+  modes?: string[];
+  supported_incoterms?: string[];
+  is_primary_product_origin?: boolean;
 }
 
 export interface IncotermFullQuotePayload {
@@ -550,10 +560,15 @@ export async function fetchIncotermMetadata(): Promise<IncotermMetadataNode[]> {
   return resp.data?.nodes || [];
 }
 
-export async function fetchIncotermOrigins(symbol: string): Promise<IncotermOriginFacility[]> {
+export async function fetchIncotermOrigins(
+  symbol: string,
+  incoterm?: string
+): Promise<IncotermOriginFacility[]> {
+  const params: Record<string, string> = { symbol };
+  if (incoterm) params.incoterm = incoterm;
   const resp = await httpClient.get<{ status: string; available_origins: IncotermOriginFacility[] }>(
     "/quotes/incoterms/origins",
-    { params: { symbol } }
+    { params }
   );
   return resp.data?.available_origins || [];
 }
@@ -590,6 +605,67 @@ export function getAssayPdfUrl(params: {
   if (params.lang) search.set("lang", params.lang);
   if (params.download) search.set("download", "true");
   return `/api/quotes/incoterms/assay-pdf?${search.toString()}`;
+}
+
+export interface QuoteSubmitPayload {
+  symbol: string;
+  market_mode: "physical" | "digital";
+  side: "buy" | "sell";
+  quantity: number;
+  incoterm?: QuoteIncoterm;
+  origin_hub?: string | null;
+  destination?: string | null;
+  transport_mode?: string | null;
+  executed_unit_price?: number;
+  total_notional_usd?: number;
+  integrity_hash?: string | null;
+  notes?: string | null;
+}
+
+export interface QuoteSubmitResponse {
+  ok: boolean;
+  quote_ref: string;
+  odoo_lead_id: number;
+  odoo_quote_id?: number | null;
+  partner_id: number;
+  synced_to_quote_model: boolean;
+  symbol: string;
+  asset_name: string;
+  market_mode: string;
+  side: string;
+  quantity: number;
+  unit: string;
+  executed_unit_price: number;
+  total_notional_usd: number;
+  integrity_hash: string;
+  kyc_gate: string;
+  observer_mode: boolean;
+}
+
+export interface QuoteHistoryItem {
+  lead_id: number;
+  quote_ref: string;
+  name: string;
+  expected_revenue: number;
+  stage: string;
+  team: string;
+  created_at: string;
+}
+
+export async function submitFuelTrackQuoteToOdoo(
+  payload: QuoteSubmitPayload
+): Promise<QuoteSubmitResponse> {
+  const resp = await httpClient.post<QuoteSubmitResponse>("/quotes/submit", payload);
+  return resp.data;
+}
+
+export async function listMyFuelTrackQuotes(limit = 20): Promise<{
+  odoo_connected: boolean;
+  total: number;
+  items: QuoteHistoryItem[];
+}> {
+  const resp = await httpClient.get("/quotes/mine", { params: { limit } });
+  return resp.data;
 }
 
 export async function submitKycExpress(payload: KycSubmitPayload): Promise<KycSubmitResponse> {

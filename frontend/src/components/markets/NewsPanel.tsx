@@ -274,7 +274,7 @@ const NewsPanel: React.FC = () => {
               <div className="pt-4 border-t border-slate-100 dark:border-gray-700 flex flex-wrap items-center justify-between gap-3">
                 <div className={`inline-flex items-center gap-1.5 text-[11px] ${darkMode ? "text-gray-400" : "text-[#646E82]"}`}>
                   <ShieldCheck className="w-3.5 h-3.5 text-emerald-500" />
-                  <span className="font-mono">SHA-256: {activeArticle.integrity_hash.slice(0, 16)}…</span>
+                  <span>Nota verificada &bull; {new Date(activeArticle.published_at).toLocaleString()}</span>
                 </div>
 
                 {activeArticle.url && (

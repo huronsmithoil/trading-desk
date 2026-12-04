@@ -12,9 +12,9 @@ interface HsoLoadingOverlayProps {
 }
 
 const DEFAULT_STEPS = [
-  "Conectando Motor FuelTrack",
+  "Conectando Datos de Mercado",
   "Calculando Ruta & Cartografía",
-  "Validando Sello SHA-256",
+  "Preparando Resumen Logístico",
 ];
 
 /**

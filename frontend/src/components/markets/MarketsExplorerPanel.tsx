@@ -2,14 +2,16 @@ import React, { useEffect, useState } from "react";
 import { motion } from "framer-motion";
 import {
   ArrowUpRight,
-  Calculator,
   Droplets,
   Layers,
   RefreshCw,
   Search,
   ShieldCheck,
+  SlidersHorizontal,
   Sparkles,
   Star,
+  TrendingUp,
+  X,
 } from "lucide-react";
 import CommodityWorkspacePanel from "./CommodityWorkspacePanel";
 import PriceSparkline from "./PriceSparkline";
@@ -100,10 +102,8 @@ const MarketsExplorerPanel: React.FC<MarketsExplorerPanelProps> = ({
     setModeChosen(true);
   };
 
-  const isolateCommodity = (item: MarketItem, preferredTab?: "shipping" | "papers") => {
-    const nextTab =
-      preferredTab || (scope === "physical" && item.is_physical_eligible ? "shipping" : "papers");
-    setIsolatedTab(nextTab);
+  const isolateCommodity = (item: MarketItem, preferredTab: "shipping" | "papers" = "papers") => {
+    setIsolatedTab(preferredTab);
     setIsolatedAsset(item);
     if (typeof window !== "undefined") {
       window.scrollTo({ top: 0, behavior: "smooth" });
@@ -336,19 +336,29 @@ const MarketsExplorerPanel: React.FC<MarketsExplorerPanelProps> = ({
             })}
           </div>
 
-          <div className="relative w-full md:w-72">
-            <Search className="w-3.5 h-3.5 text-gray-400 absolute left-3 top-1/2 -translate-y-1/2" />
+          <div className="relative w-full md:w-80">
+            <Search className="w-4 h-4 text-[#646E82] dark:text-gray-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input
               type="text"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search ticker, stream, hub..."
-              className={`w-full pl-8 pr-3 py-2 text-xs rounded-xl border focus:outline-none focus:ring-2 focus:ring-red-500/35 ${
+              placeholder="Buscar ticker, stream, hub o país..."
+              className={`w-full pl-9 pr-8 py-2.5 text-xs font-medium rounded-xl border transition-all focus:outline-none focus:ring-2 focus:ring-red-500/30 ${
                 darkMode
-                  ? "bg-gray-700 border-gray-600 text-white placeholder:text-gray-400"
-                  : "bg-gray-50 border-gray-200 text-[#0D1D3A] placeholder:text-gray-400"
+                  ? "bg-gray-900 border-gray-700 text-white placeholder:text-gray-500 focus:border-red-500"
+                  : "bg-slate-50/90 border-[#EAECEF] text-[#0D1D3A] placeholder:text-[#94A3B8] focus:bg-white focus:border-[#0D1D3A]/40 shadow-2xs"
               }`}
             />
+            {search.trim().length > 0 && (
+              <button
+                type="button"
+                onClick={() => setSearch("")}
+                aria-label="Limpiar búsqueda"
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 rounded-md text-gray-400 hover:text-red-500 cursor-pointer"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            )}
           </div>
         </div>
       </div>
@@ -498,22 +508,31 @@ const MarketsExplorerPanel: React.FC<MarketsExplorerPanelProps> = ({
                             type="button"
                             onClick={(e) => {
                               e.stopPropagation();
-                              isolateCommodity(item, item.is_physical_eligible ? "shipping" : "papers");
+                              isolateCommodity(item, "papers");
                             }}
-                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-600/12 hover:bg-emerald-600 text-emerald-700 hover:text-white dark:text-emerald-300 dark:hover:text-white font-semibold transition-colors cursor-pointer"
+                            className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border font-bold transition-colors cursor-pointer ${
+                              darkMode
+                                ? "bg-gray-900 border-gray-700 text-gray-100 hover:border-red-500/60"
+                                : "bg-slate-50 border-[#EAECEF] text-[#0D1D3A] hover:bg-[#0D1D3A] hover:text-white"
+                            }`}
                           >
-                            <Calculator className="w-3 h-3" />
-                            <span>{item.is_physical_eligible ? "Velas & Envío" : "Velas & Papers"}</span>
+                            <SlidersHorizontal className="w-3 h-3" />
+                            <span>Más Opciones</span>
                           </button>
                           <button
                             type="button"
                             onClick={(e) => {
                               e.stopPropagation();
-                              onSelectForChart(item);
+                              if (onOpenInTrading) {
+                                onOpenInTrading(item);
+                              } else {
+                                onSelectForChart(item);
+                              }
                             }}
-                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-red-600/10 hover:bg-red-600 text-red-600 hover:text-white dark:text-red-300 dark:hover:text-white font-semibold transition-colors cursor-pointer"
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-red-600/12 hover:bg-red-600 text-red-600 hover:text-white dark:text-red-300 dark:hover:text-white font-bold transition-colors cursor-pointer"
                           >
-                            <span>Home</span>
+                            <TrendingUp className="w-3 h-3" />
+                            <span>Trading</span>
                             <ArrowUpRight className="w-3 h-3" />
                           </button>
                         </div>

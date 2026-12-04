@@ -24,8 +24,8 @@ import NewsPanel from "../components/markets/NewsPanel";
 import MarketsExplorerPanel from "../components/markets/MarketsExplorerPanel";
 import DashboardsPanel from "../components/dashboards/DashboardsPanel";
 import PortfolioPanel from "../components/portfolio/PortfolioPanel";
+import SupportCrmPanel from "../components/support/SupportCrmPanel";
 import {
-  ChartTimeframe,
   KycStatusResponse,
   LiveCandleTick,
   MarketItem,
@@ -47,7 +47,6 @@ const CARD_BADGE_CLASSES = [
   "bg-amber-100 text-amber-600 dark:bg-amber-500/20 dark:text-amber-300",
   "bg-blue-100 text-blue-600 dark:bg-blue-500/20 dark:text-blue-300",
 ];
-const HOME_TIMEFRAMES: ChartTimeframe[] = ["1W", "1M", "3M", "6M", "1Y", "ALL"];
 
 const DashboardHomePage: React.FC = () => {
   const { user, refreshProfile } = useAuth();
@@ -55,7 +54,6 @@ const DashboardHomePage: React.FC = () => {
   const { isFavorite, toggleFavorite } = useMarketFavorites();
 
   const [activeSection, setActiveSection] = useState<DashboardSectionKey>("Home");
-  const [timeframe, setTimeframe] = useState<ChartTimeframe>("1M");
   const [scope, setScope] = useState<MarketScope>("physical");
   const [selectedCategory, setSelectedCategory] = useState<string>("All");
   const [streamSearch, setStreamSearch] = useState("");
@@ -191,8 +189,9 @@ const DashboardHomePage: React.FC = () => {
     };
   }, [silentTick]);
 
-  // Strict reset & abort controller on every market or timeframe switch
+  // Strict reset & abort controller on every market switch — ALWAYS load ALL history & 1M initial zoom
   const activeSymbol = selectedMarket?.symbol || "";
+
   useEffect(() => {
     if (!activeSymbol) {
       setOhlcv(null);
@@ -203,7 +202,7 @@ const DashboardHomePage: React.FC = () => {
     setOhlcv(null);
     setOhlcvLoading(true);
 
-    fetchMarketOhlcv(activeSymbol, timeframe, controller.signal)
+    fetchMarketOhlcv(activeSymbol, "ALL", controller.signal)
       .then((res) => {
         if (controller.signal.aborted) return;
         setOhlcv(res);
@@ -230,7 +229,7 @@ const DashboardHomePage: React.FC = () => {
     return () => {
       controller.abort();
     };
-  }, [activeSymbol, timeframe, refreshTick]);
+  }, [activeSymbol, refreshTick]);
 
   // Real-time FuelTrack SSE snapshot/candle updates backed by shared SWR cache
   useEffect(() => {
@@ -241,7 +240,7 @@ const DashboardHomePage: React.FC = () => {
     setLiveTick(null);
     const close = openMarketStream(activeSymbol, (tick) => setLiveTick(tick));
     return close;
-  }, [activeSymbol, timeframe]);
+  }, [activeSymbol]);
 
   // Load KYC audit receipt when viewing Due Diligence or opening modal
   useEffect(() => {
@@ -269,9 +268,16 @@ const DashboardHomePage: React.FC = () => {
   const periodStats = useMemo(() => {
     const pts = ohlcv?.points || [];
     if (!pts.length) return null;
-    const periodHigh = Math.max(...pts.map((p) => p.high));
-    const periodLow = Math.min(...pts.map((p) => p.low));
-    const periodReturn = ohlcv?.change_pct ?? null;
+    const sliced = pts.filter((p) => p.time >= pts[pts.length - 1].time - 30 * 86400);
+    const usePts = sliced.length >= 2 ? sliced : pts;
+    const periodHigh = Math.max(...usePts.map((p) => p.high));
+    const periodLow = Math.min(...usePts.map((p) => p.low));
+    const firstClose = usePts[0]?.close;
+    const lastClose = usePts[usePts.length - 1]?.close;
+    const periodReturn =
+      firstClose > 0
+        ? Number((((lastClose - firstClose) / firstClose) * 100).toFixed(2))
+        : ohlcv?.change_pct ?? null;
     return { periodHigh, periodLow, periodReturn };
   }, [ohlcv]);
 
@@ -463,7 +469,7 @@ const DashboardHomePage: React.FC = () => {
                 <div>
                   <h2 className="text-xl font-bold">Due Diligence &amp; Identity Verification (KYC)</h2>
                   <p className={`text-xs mt-0.5 ${darkMode ? "text-gray-400" : "text-[#646E82]"}`}>
-                    Trámite Express cifrado con verificación SHA-256 para habilitar órdenes físicas Oil &amp; Gas.
+                    Trámite Express cifrado con validación de identidad para habilitar órdenes físicas Oil &amp; Gas.
                   </p>
                 </div>
                 <button
@@ -492,15 +498,27 @@ const DashboardHomePage: React.FC = () => {
                   </div>
                 </div>
                 <div className={`p-4 rounded-xl border ${darkMode ? "bg-gray-900/50 border-gray-700" : "bg-slate-50 border-[#EAECEF]"}`}>
-                  <div className="opacity-70 uppercase font-semibold text-[10px]">Integridad Criptográfica</div>
-                  <div className="text-xs font-mono mt-1.5 flex items-center gap-1.5">
+                  <div className="opacity-70 uppercase font-semibold text-[10px]">Validación Documental</div>
+                  <div className="text-xs font-medium mt-1.5 flex items-center gap-1.5">
                     <CheckCircle2 className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
                     <span>
-                      {kycRecord?.front_sha256 ? `SHA-256: ${kycRecord.front_sha256.slice(0, 14)}…` : "Pendiente de carga"}
+                      {kycRecord?.front_sha256 ? "Documento cargado y validado" : "Pendiente de carga"}
                     </span>
                   </div>
                 </div>
               </div>
+            </motion.div>
+          )}
+
+          {activeSection === "Support" && (
+            <motion.div
+              key="section-support"
+              initial={{ opacity: 0, y: 8 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -6 }}
+              transition={{ duration: 0.18 }}
+            >
+              <SupportCrmPanel />
             </motion.div>
           )}
 
@@ -510,7 +528,8 @@ const DashboardHomePage: React.FC = () => {
             activeSection !== "News" &&
             activeSection !== "Market Price" &&
             activeSection !== "Trading" &&
-            activeSection !== "Due Diligence" && (
+            activeSection !== "Due Diligence" &&
+            activeSection !== "Support" && (
               <motion.div
                 key={`section-${activeSection}`}
                 initial={{ opacity: 0, y: 8 }}
@@ -543,7 +562,7 @@ const DashboardHomePage: React.FC = () => {
                   variant="panel"
                   title="Sincronizando Benchmarks & Terminal FuelTrack"
                   subtitle="Cargando precios en vivo, históricos de velas y sparklines 1M..."
-                  steps={["Feed FuelTrack LIVE", "Históricos 1M", "Sello SHA-256"]}
+                  steps={["Feed en Vivo", "Histórico Completo", "Zoom 1M Listo"]}
                   activeStep={1}
                 />
               )}
@@ -723,39 +742,6 @@ const DashboardHomePage: React.FC = () => {
                     </div>
 
                     <div className="flex flex-wrap items-center gap-2">
-                      <div className="flex flex-wrap items-center gap-1">
-                        {HOME_TIMEFRAMES.map((range) => {
-                          const active = timeframe === range;
-                          return (
-                            <button
-                              key={range}
-                              type="button"
-                              onClick={() => setTimeframe(range)}
-                              className={`relative px-2.5 py-1 text-xs font-semibold rounded-lg transition-colors cursor-pointer ${
-                                active
-                                  ? darkMode
-                                    ? "text-blue-300"
-                                    : "text-blue-600"
-                                  : darkMode
-                                  ? "text-gray-400 hover:bg-gray-700"
-                                  : "text-[#646E82] hover:bg-gray-50"
-                              }`}
-                            >
-                              {active && (
-                                <motion.span
-                                  layoutId="overview-tf-pill"
-                                  transition={{ type: "spring", stiffness: 420, damping: 32 }}
-                                  className={`absolute inset-0 rounded-lg ${
-                                    darkMode ? "bg-blue-500/20" : "bg-blue-50"
-                                  }`}
-                                />
-                              )}
-                              <span className="relative z-10">{range}</span>
-                            </button>
-                          );
-                        })}
-                      </div>
-
                       <button
                         type="button"
                         onClick={() => setRefreshTick((t) => t + 1)}
@@ -782,7 +768,7 @@ const DashboardHomePage: React.FC = () => {
                     </div>
                   </div>
 
-                  {/* Period Stats Strip (Period High / Period Low / Period Return) */}
+                  {/* Period Stats Strip (Period High / Period Low / Period Return - 1M Zoom) */}
                   <div className="grid grid-cols-3 gap-3">
                     {ohlcvLoading ? (
                       [0, 1, 2].map((i) => <div key={i} className="h-12 rounded-xl hso-skeleton" />)
@@ -794,7 +780,7 @@ const DashboardHomePage: React.FC = () => {
                           }`}
                         >
                           <div className={`text-[10px] font-semibold uppercase ${darkMode ? "text-gray-400" : "text-[#646E82]"}`}>
-                            Period High ({timeframe})
+                            Period High (1M)
                           </div>
                           <div className={`text-sm font-bold tabular-nums ${darkMode ? "text-white" : "text-[#0D1D3A]"}`}>
                             {periodStats ? formatMarketPrice(periodStats.periodHigh, selectedMarket?.unit) : "—"}
@@ -806,7 +792,7 @@ const DashboardHomePage: React.FC = () => {
                           }`}
                         >
                           <div className={`text-[10px] font-semibold uppercase ${darkMode ? "text-gray-400" : "text-[#646E82]"}`}>
-                            Period Low ({timeframe})
+                            Period Low (1M)
                           </div>
                           <div className={`text-sm font-bold tabular-nums ${darkMode ? "text-white" : "text-[#0D1D3A]"}`}>
                             {periodStats ? formatMarketPrice(periodStats.periodLow, selectedMarket?.unit) : "—"}
@@ -818,7 +804,7 @@ const DashboardHomePage: React.FC = () => {
                           }`}
                         >
                           <div className={`text-[10px] font-semibold uppercase ${darkMode ? "text-gray-400" : "text-[#646E82]"}`}>
-                            Retorno ({timeframe})
+                            Retorno (1M)
                           </div>
                           <div
                             className={`text-sm font-bold tabular-nums ${
@@ -836,10 +822,11 @@ const DashboardHomePage: React.FC = () => {
                     )}
                   </div>
 
-                  {/* Single Fluid TradingView Historical Canvas */}
+                  {/* Single Fluid TradingView Historical Canvas (Always ALL data, default 1M zoom) */}
                   <InteractivePriceChart
                     symbol={activeSymbol}
-                    timeframe={timeframe}
+                    timeframe="ALL"
+                    visibleWindow="1M"
                     points={ohlcv?.points || []}
                     loading={ohlcvLoading}
                     heightClassName="h-[46vh] min-h-[320px] max-h-[500px]"
@@ -883,9 +870,11 @@ const DashboardHomePage: React.FC = () => {
                           </span>
                         )}
                       </div>
-                      <div className="inline-flex items-center gap-1.5 font-mono">
+                      <div className="inline-flex items-center gap-1.5 text-[11px]">
                         <ShieldCheck className="w-3.5 h-3.5 text-emerald-500" />
-                        <span>SHA-256: {selectedMarket.integrity_hash.slice(0, 12)}…</span>
+                        <span>
+                          Actualizado: {new Date(selectedMarket.source_timestamp).toLocaleString()}
+                        </span>
                       </div>
                     </div>
                   )}

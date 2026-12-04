@@ -56,7 +56,10 @@ def _extract_url_param(text: str, param_name: str) -> str:
 
 
 @pytest.fixture()
-def test_env(tmp_path: Path):
+def test_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    from app.config import settings as app_settings
+
+    monkeypatch.setattr(app_settings, "ODOO_SYNC_ENABLED", False)
     reset_rate_limits()
     db_file = tmp_path / "test_hso_trading.db"
     engine = create_engine(

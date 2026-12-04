@@ -25,8 +25,8 @@
 
     var loginIcon = btn.querySelector(".hso-auth-icon-login");
     var dashIcon = btn.querySelector(".hso-auth-icon-dashboard");
-    var loginHref = btn.getAttribute("data-login-href") || "/login";
-    var dashHref = btn.getAttribute("data-dashboard-href") || "/home";
+    var loginHref = btn.getAttribute("data-login-href") || "/desk/login";
+    var dashHref = btn.getAttribute("data-dashboard-href") || "/desk/home";
 
     if (isAuthenticated) {
       btn.setAttribute("href", dashHref);
