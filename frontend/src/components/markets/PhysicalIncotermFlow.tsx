@@ -17,11 +17,14 @@ import {
   Lock,
   MapPin,
   Printer,
+  Send,
   ShieldCheck,
   X,
 } from "lucide-react";
+import toast from "react-hot-toast";
 import InteractiveFreightMap, { MapDestinationSelection } from "./InteractiveFreightMap";
 import HsoLoadingOverlay from "../ui/HsoLoadingOverlay";
+import { extractApiError } from "../../services/httpClient";
 import {
   AssayDatasheet,
   IncotermFullQuoteResponse,
@@ -31,12 +34,14 @@ import {
   IncotermRule,
   IncotermTransportMode,
   MarketItem,
+  QuoteIncoterm,
   calculateIncotermFullQuote,
   fetchAssayDatasheet,
   fetchIncotermMetadata,
   fetchIncotermOrigins,
   formatMarketPrice,
   getAssayPdfUrl,
+  submitFuelTrackQuoteToOdoo,
 } from "../../services/marketApi";
 import { useTheme } from "../../context/ThemeContext";
 import { useLanguage } from "../../context/LanguageContext";
@@ -586,6 +591,48 @@ const PhysicalIncotermFlow: React.FC<PhysicalIncotermFlowProps> = ({ asset, onSw
     link.download = `HSO_Cotizacion_Envio_${asset.symbol}_${quoteResult.quote.incoterm}.png`;
     link.href = canvas.toDataURL("image/png");
     link.click();
+  };
+
+  const [submittingOdooQuote, setSubmittingOdooQuote] = useState(false);
+  const [odooQuoteRef, setOdooQuoteRef] = useState<string | null>(null);
+
+  const handleSubmitIncotermToOdoo = async () => {
+    if (!quoteResult) return;
+    setSubmittingOdooQuote(true);
+    try {
+      const validIncoterms: QuoteIncoterm[] = ["EXW", "FCA", "FOB", "CFR", "CIF", "DAP", "DDP"];
+      const safeIncoterm: QuoteIncoterm = validIncoterms.includes(incoterm as QuoteIncoterm)
+        ? (incoterm as QuoteIncoterm)
+        : "FOB";
+      const res = await submitFuelTrackQuoteToOdoo({
+        symbol: asset.symbol,
+        market_mode: "physical",
+        side: "buy",
+        quantity: quoteResult.quantity,
+        incoterm: safeIncoterm,
+        origin_hub:
+          quoteResult.quote.origin_refinery_or_basin ||
+          quoteResult.quote.origin_node_name ||
+          asset.basin_hub ||
+          undefined,
+        destination:
+          customDestination ||
+          quoteResult.quote.destination_valuation?.destination?.resolved_name ||
+          quoteResult.quote.zone_name ||
+          undefined,
+        transport_mode: transportMode,
+        executed_unit_price: quoteResult.average_estimated_unit_price,
+        total_notional_usd: quoteResult.average_estimated_total_usd,
+        integrity_hash: quoteResult.integrity_hash,
+        notes: `Cotización Física Incoterm ${incoterm} (${transportMode})`,
+      });
+      setOdooQuoteRef(res.quote_ref);
+      toast.success(`Cotización física ${res.quote_ref} registrada en Odoo CRM`);
+    } catch (err) {
+      toast.error(extractApiError(err, "No se pudo registrar la cotización física en Odoo."));
+    } finally {
+      setSubmittingOdooQuote(false);
+    }
   };
 
   const handlePrintPdf = () => {
@@ -1529,6 +1576,21 @@ const PhysicalIncotermFlow: React.FC<PhysicalIncotermFlowProps> = ({ asset, onSw
                         >
                           <Printer className="w-3.5 h-3.5 text-[#0D1D3A] dark:text-gray-200" />
                           <span>Imprimir / PDF</span>
+                        </button>
+                        <button
+                          type="button"
+                          disabled={submittingOdooQuote}
+                          onClick={handleSubmitIncotermToOdoo}
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-red-600 hover:bg-red-700 disabled:opacity-60 text-white text-xs font-bold cursor-pointer transition-colors"
+                        >
+                          <Send className="w-3.5 h-3.5" />
+                          <span>
+                            {submittingOdooQuote
+                              ? "Enviando..."
+                              : odooQuoteRef
+                              ? `Registrada (${odooQuoteRef})`
+                              : "Registrar en Odoo"}
+                          </span>
                         </button>
                       </div>
                     </div>

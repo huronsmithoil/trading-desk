@@ -7,15 +7,25 @@ import re
 from datetime import datetime, timedelta, timezone
 from typing import Any, Literal, Optional
 
-from fastapi import APIRouter, HTTPException, Request, Response
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
 from pydantic import BaseModel, Field
+from sqlalchemy.orm import Session
 
+from app.auth.auth_router import _get_current_user
 from app.auth.rate_limit import check_rate_limit
 from app.config import settings
+from app.db.database import get_db
+from app.db.models import User
 from app.integrations.fueltrack.client import get_fueltrack_client
 from app.integrations.fueltrack.report_builder import (
     build_referential_report,
     render_referential_pdf,
+)
+from app.integrations.odoo_bridge import (
+    create_odoo_fueltrack_quote,
+    is_observer_gate,
+    is_odoo_configured,
+    list_odoo_user_quotes,
 )
 
 router = APIRouter(prefix="/quotes", tags=["FuelTrack Quoting Engine"])
@@ -790,4 +800,209 @@ def get_incoterm_assay_pdf(
             "X-Content-Type-Options": "nosniff",
             "Cache-Control": "no-store",
         },
+    )
+
+
+class QuoteSubmitRequest(BaseModel):
+    symbol: str = Field(..., min_length=1, max_length=80)
+    market_mode: Literal["physical", "digital"] = "physical"
+    side: Literal["buy", "sell"] = "buy"
+    quantity: float = Field(..., gt=0, le=10_000_000)
+    incoterm: Optional[Literal["EXW", "FCA", "FOB", "CFR", "CIF", "DAP", "DDP"]] = "FOB"
+    origin_hub: Optional[str] = Field(default=None, max_length=160)
+    destination: Optional[str] = Field(default=None, max_length=160)
+    transport_mode: Optional[str] = Field(default=None, max_length=40)
+    executed_unit_price: Optional[float] = Field(default=None, gt=0)
+    total_notional_usd: Optional[float] = Field(default=None, gt=0)
+    integrity_hash: Optional[str] = Field(default=None, max_length=128)
+    notes: Optional[str] = Field(default=None, max_length=2000)
+
+
+class QuoteSubmitResponse(BaseModel):
+    ok: bool = True
+    quote_ref: str
+    odoo_lead_id: int
+    odoo_quote_id: Optional[int] = None
+    partner_id: int
+    synced_to_quote_model: bool = False
+    symbol: str
+    asset_name: str
+    market_mode: str
+    side: str
+    quantity: float
+    unit: str
+    executed_unit_price: float
+    total_notional_usd: float
+    integrity_hash: str
+    kyc_gate: str
+    observer_mode: bool
+
+
+class QuoteHistoryItem(BaseModel):
+    lead_id: int
+    quote_ref: str
+    name: str
+    expected_revenue: float
+    stage: str
+    team: str
+    created_at: str
+
+
+class QuoteHistoryListResponse(BaseModel):
+    odoo_connected: bool
+    total: int
+    items: list[QuoteHistoryItem]
+
+
+@router.post("/submit", response_model=QuoteSubmitResponse, status_code=status.HTTP_201_CREATED)
+def submit_quote_to_odoo(
+    body: QuoteSubmitRequest,
+    request: Request,
+    user: User = Depends(_get_current_user),
+    db: Session = Depends(get_db),
+) -> QuoteSubmitResponse:
+    """Persist a verified FuelTrack quote into Odoo 19 CRM ('Trade Desk Form') and hso.fueltrack.quote when installed."""
+    client_ip = request.client.host if request.client else "unknown"
+    if not check_rate_limit(f"quote_submit:{user.id}:{client_ip}", max_attempts=15, window_seconds=300):
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail="Demasiadas cotizaciones enviadas. Espera unos minutos.",
+            headers={"Retry-After": "60"},
+        )
+
+    if not (settings.ODOO_SYNC_ENABLED and is_odoo_configured()):
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Odoo quoting bridge is disabled or not configured.",
+        )
+
+    clean_sym = body.symbol.strip()
+    if not _SAFE_SYMBOL_RE.match(clean_sym):
+        raise HTTPException(status_code=400, detail="Invalid symbol format.")
+
+    ft = get_fueltrack_client()
+    snapshot = ft.get_markets_snapshot()
+    items = snapshot.get("items") or []
+    asset = next((x for x in items if x["symbol"].upper() == clean_sym.upper()), None)
+    if asset is None:
+        raise HTTPException(status_code=404, detail=f"Asset '{clean_sym}' not found in live FuelTrack catalog.")
+
+    if body.market_mode == "physical" and not asset.get("is_physical_eligible"):
+        raise HTTPException(
+            status_code=400,
+            detail="Este activo no es elegible para envío físico Oil & Gas. Cambia a Mercado Digital (Papers).",
+        )
+
+    ohlcv = ft.get_ohlcv(clean_sym, timeframe="1M")
+    sox = ohlcv.get("sox404") if isinstance(ohlcv.get("sox404"), dict) else {}
+    spot = float(asset["price"])
+    dyn_price = float(sox.get("fueltrack_dynamic_price") or sox.get("FuelTrack_Price") or ohlcv.get("latest_price") or spot)
+    gov_bench = float(sox.get("official_gov_benchmark") or spot)
+    bid = float(sox.get("fueltrack_bid_price") or round(dyn_price * 0.9988, 4))
+    ask = float(sox.get("fueltrack_ask_price") or round(dyn_price * 1.0012, 4))
+    if bid > ask:
+        bid, ask = ask, bid
+
+    unit_px = float(body.executed_unit_price) if body.executed_unit_price else (bid if body.side == "sell" else ask)
+    total_usd = (
+        round(float(body.total_notional_usd), 2)
+        if body.total_notional_usd
+        else round(float(body.quantity) * unit_px, 2)
+    )
+    now_iso = str(ohlcv.get("as_of_utc") or asset.get("source_timestamp") or datetime.now(timezone.utc).isoformat())
+
+    integrity_hash = (body.integrity_hash or "").strip()
+    if len(integrity_hash) != 64:
+        integrity_hash = hashlib.sha256(
+            json.dumps(
+                {
+                    "symbol": asset["symbol"],
+                    "market_mode": body.market_mode,
+                    "side": body.side,
+                    "quantity": body.quantity,
+                    "executed_unit_price": round(unit_px, 4),
+                    "total_notional_usd": total_usd,
+                    "source_timestamp": now_iso,
+                },
+                sort_keys=True,
+            ).encode("utf-8")
+        ).hexdigest()
+
+    try:
+        odoo_res = create_odoo_fueltrack_quote(
+            user=user,
+            symbol=asset["symbol"],
+            asset_name=asset["name"],
+            market_mode=body.market_mode,
+            side=body.side,
+            quantity=round(float(body.quantity), 4),
+            unit=str(asset.get("unit") or "USD/bbl"),
+            incoterm=body.incoterm if body.market_mode == "physical" else None,
+            executed_unit_price=round(unit_px, 4),
+            total_notional_usd=total_usd,
+            official_gov_benchmark=round(gov_bench, 4),
+            fueltrack_dynamic_price=round(dyn_price, 4),
+            bid_price=round(bid, 4),
+            ask_price=round(ask, 4),
+            source_timestamp=now_iso,
+            integrity_hash=integrity_hash,
+            origin_hub=body.origin_hub or asset.get("basin_hub"),
+            destination=body.destination,
+            transport_mode=body.transport_mode,
+            notes=body.notes,
+        )
+    except Exception as exc:
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail=f"No se pudo registrar la cotización en Odoo 19: {exc}",
+        )
+
+    if not user.odoo_partner_id and odoo_res.get("partner_id"):
+        user.odoo_partner_id = str(odoo_res["partner_id"])
+        db.add(user)
+        db.commit()
+
+    gate = (user.kyc_gate or "G0").upper()
+    return QuoteSubmitResponse(
+        ok=True,
+        quote_ref=str(odoo_res["quote_ref"]),
+        odoo_lead_id=int(odoo_res["odoo_lead_id"]),
+        odoo_quote_id=odoo_res.get("odoo_quote_id"),
+        partner_id=int(odoo_res["partner_id"]),
+        synced_to_quote_model=bool(odoo_res.get("synced_to_quote_model")),
+        symbol=asset["symbol"],
+        asset_name=asset["name"],
+        market_mode=body.market_mode,
+        side=body.side,
+        quantity=round(float(body.quantity), 4),
+        unit=str(asset.get("unit") or "USD/bbl"),
+        executed_unit_price=round(unit_px, 4),
+        total_notional_usd=total_usd,
+        integrity_hash=integrity_hash,
+        kyc_gate=gate,
+        observer_mode=is_observer_gate(gate),
+    )
+
+
+@router.get("/mine", response_model=QuoteHistoryListResponse)
+def list_my_odoo_quotes(
+    limit: int = Query(default=20, ge=1, le=50),
+    user: User = Depends(_get_current_user),
+) -> QuoteHistoryListResponse:
+    """List FuelTrack quotes submitted by the authenticated trader into Odoo 19."""
+    connected = bool(settings.ODOO_SYNC_ENABLED and is_odoo_configured())
+    if not connected:
+        return QuoteHistoryListResponse(odoo_connected=False, total=0, items=[])
+
+    try:
+        rows = list_odoo_user_quotes(email=user.email, partner_id=user.odoo_partner_id, limit=limit)
+    except Exception:
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail="No se pudieron consultar tus cotizaciones en Odoo 19.",
+        )
+    return QuoteHistoryListResponse(
+        odoo_connected=True,
+        total=len(rows),
+        items=[QuoteHistoryItem(**r) for r in rows],
     )

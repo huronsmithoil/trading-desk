@@ -517,3 +517,196 @@ def test_crm_contact_support_tickets_and_feedback_endpoints(bridge_env, monkeypa
 
     odoo_bridge.reset_odoo_metadata_cache()
 
+
+def test_kyc_express_and_quote_submit_sync_to_odoo(bridge_env, monkeypatch: pytest.MonkeyPatch):
+    import base64
+    import re
+    from urllib.parse import parse_qs, urlparse
+    from app.integrations import odoo_bridge
+
+    client, _, transport = bridge_env
+    monkeypatch.setattr(settings, "ODOO_SYNC_ENABLED", True)
+    monkeypatch.setattr(settings, "ODOO_URL", "http://mock-odoo.local")
+    monkeypatch.setattr(settings, "ODOO_DB", "desarrollador_3_db")
+    monkeypatch.setattr(settings, "ODOO_API_KEY", "mock_odoo_key_not_real")
+    odoo_bridge.reset_odoo_metadata_cache()
+
+    state = {
+        "partner_gate": "G0",
+        "attachments": [],
+        "messages": [],
+        "gate_logs": [],
+        "crm_leads": [],
+        "ft_quotes": [],
+    }
+
+    def fake_json2(model: str, method: str, payload: dict, timeout: float = 12.0):
+        if model == "crm.team" and method == "search_read":
+            return [{"id": 4, "name": "Trade Desk Form"}]
+        if model == "crm.tag" and method == "search_read":
+            return [{"id": 1, "name": "Trading Desk"}]
+        if model == "helpdesk.team" and method == "search_read":
+            return [{"id": 1, "name": "Customer Care"}]
+        if model == "helpdesk.tag" and method == "search_read":
+            return []
+        if model == "ir.model" and method == "search_read":
+            return [{"model": "hso.fueltrack.quote"}, {"model": "hso.kyc.gate.log"}]
+        if model == "ir.model.fields" and method == "search_read":
+            mdl = payload["domain"][0][2]
+            if mdl == "crm.lead":
+                return [{"name": n} for n in ("tag_ids", "hso_consent_accepted", "hso_consent_source", "hso_counterparty_role", "hso_kyc_gate")]
+            if mdl == "res.partner":
+                return [{"name": "hso_kyc_gate"}]
+            return []
+        if model == "res.partner" and method == "search_read":
+            return [{"id": 77, "name": "KYC Partner", "hso_kyc_gate": state["partner_gate"], "hso_kyc_is_desk_enabled": state["partner_gate"] == "G5"}]
+        if model == "res.partner" and method == "write":
+            if "hso_kyc_gate" in payload.get("vals", {}):
+                state["partner_gate"] = payload["vals"]["hso_kyc_gate"]
+            return True
+        if model == "ir.attachment" and method == "create":
+            aid = 300 + len(state["attachments"]) + 1
+            state["attachments"].append((aid, payload["vals_list"][0]))
+            return [aid]
+        if model == "mail.message" and method == "create":
+            state["messages"].append(payload["vals_list"][0])
+            return [401]
+        if model == "hso.kyc.gate.log" and method == "create":
+            state["gate_logs"].append(payload["vals_list"][0])
+            return [501]
+        if model == "crm.lead" and method == "create":
+            lid = 600 + len(state["crm_leads"]) + 1
+            vals = payload["vals_list"][0]
+            state["crm_leads"].append(
+                {
+                    "id": lid,
+                    "name": vals["name"],
+                    "expected_revenue": vals.get("expected_revenue", 0.0),
+                    "stage_id": [1, "New"],
+                    "team_id": [4, "Trade Desk Form"],
+                    "create_date": "2026-12-03 19:55:00",
+                }
+            )
+            return [lid]
+        if model == "crm.lead" and method == "search_read":
+            return [r for r in state["crm_leads"] if "Cotización FuelTrack" in r["name"]]
+        if model == "crm.lead" and method == "write":
+            return True
+        if model == "hso.fueltrack.quote" and method == "create":
+            qid = 700 + len(state["ft_quotes"]) + 1
+            state["ft_quotes"].append({"id": qid, "name": f"FTQ-00{qid}", "vals": payload["vals_list"][0]})
+            return [qid]
+        if model == "hso.fueltrack.quote" and method == "search_read":
+            return [{"id": q["id"], "name": q["name"]} for q in state["ft_quotes"][-1:]]
+        return []
+
+    monkeypatch.setattr(odoo_bridge, "odoo_json2_call", fake_json2)
+
+    # Mock FuelTrack catalog for quote submission
+    def ft_handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path.endswith("/public/prices"):
+            return httpx.Response(
+                200,
+                json={
+                    "data": [
+                        {
+                            "ticker": "CL=F",
+                            "name": "WTI Crude Oil",
+                            "price": 75.0,
+                            "change_pct": 1.2,
+                            "category": "Crude Oil",
+                            "source": "FuelTrack",
+                            "unit": "USD/bbl",
+                        }
+                    ]
+                },
+            )
+        return httpx.Response(404, json={})
+
+    ft_client = FuelTrackClient(
+        base_url="https://mock-fueltrack.local/api/v1",
+        api_key="mock_key_do_not_expose",
+        http_client=httpx.Client(transport=httpx.MockTransport(ft_handler)),
+    )
+    reset_fueltrack_client(ft_client)
+    try:
+        # 1. Signup & activate user
+        signup = client.post(
+            "/api/auth/signup",
+            json={
+                "account_type": "business",
+                "email": "kyc.quote@hsotrading.com",
+                "first_name": "Valeria",
+                "last_name": "Nunez",
+                "company": "Gulf Energy Corp",
+                "website": "https://gulfenergy.example.com",
+                "employee_count": "11-50",
+                "country": "United States",
+                "phone": "+18669545938",
+            },
+        )
+        assert signup.status_code == 201
+        msg = transport.messages[-1]
+        text_body = next(
+            part.get_payload(decode=True).decode("utf-8")
+            for part in msg.walk()
+            if part.get_content_type() == "text/plain"
+        )
+        act_token = parse_qs(urlparse(re.search(r"https?://[^\s<>\"']+", text_body).group(0)).query)["t"][0]
+        act = client.post(f"/api/auth/activation?t={act_token}", json={"password": "StrongDeskPass2026"})
+        assert act.status_code == 200
+        headers = {"Authorization": f"Bearer {act.json()['access_token']}"}
+
+        # 2. Submit KYC Express passport (valid minimal PNG magic bytes) -> syncs to Odoo + advances G0 -> G2
+        fake_png = b"\x89PNG\r\n\x1a\n" + b"\x00" * 32
+        b64_png = "data:image/png;base64," + base64.b64encode(fake_png).decode("ascii")
+        kyc_resp = client.post(
+            "/api/auth/kyc/submit",
+            headers=headers,
+            json={
+                "document_type": "passport",
+                "document_number": "P99887766",
+                "full_name": "Valeria Nunez",
+                "front_filename": "passport.png",
+                "front_image_base64": b64_png,
+            },
+        )
+        assert kyc_resp.status_code == 200
+        kdata = kyc_resp.json()
+        assert kdata["odoo_synced"] is True
+        assert kdata["kyc_gate"] == "G2"
+        assert kdata["odoo_attachment_ids"] == [301]
+        assert state["partner_gate"] == "G2"
+        assert len(state["gate_logs"]) == 1
+
+        # 3. Submit FuelTrack Quote -> creates native hso.fueltrack.quote + CRM Opportunity
+        q_resp = client.post(
+            "/api/quotes/submit",
+            headers=headers,
+            json={
+                "symbol": "CL=F",
+                "market_mode": "physical",
+                "side": "buy",
+                "quantity": 5000,
+                "incoterm": "FOB",
+                "destination": "Houston Ship Channel",
+                "notes": "Contrato spot Q1",
+            },
+        )
+        assert q_resp.status_code == 201
+        qdata = q_resp.json()
+        assert qdata["synced_to_quote_model"] is True
+        assert qdata["quote_ref"].startswith("FTQ-")
+        assert qdata["odoo_quote_id"] == 701
+        assert qdata["odoo_lead_id"] >= 601
+
+        # 4. List My Quotes -> returns the submitted quote from Odoo CRM
+        mine = client.get("/api/quotes/mine", headers=headers)
+        assert mine.status_code == 200
+        assert mine.json()["odoo_connected"] is True
+        assert mine.json()["total"] == 1
+    finally:
+        reset_fueltrack_client(None)
+        odoo_bridge.reset_odoo_metadata_cache()
+
+

@@ -94,6 +94,9 @@ def _get_odoo_routing_metadata() -> dict[str, Any]:
         "helpdesk_teams": {},
         "helpdesk_tags": {},
         "ticket_fields": set(),
+        "has_fueltrack_quote_model": False,
+        "has_kyc_gate_log": False,
+        "partner_fields": set(),
     }
     try:
         crm_teams = odoo_json2_call(
@@ -134,6 +137,22 @@ def _get_odoo_routing_metadata() -> dict[str, Any]:
             {"domain": [["model", "=", "helpdesk.ticket"]], "fields": ["name"], "limit": 400},
         )
         meta["ticket_fields"] = {str(f["name"]) for f in tk_flds}
+
+        extra_models = odoo_json2_call(
+            "ir.model",
+            "search_read",
+            {"domain": [["model", "in", ["hso.fueltrack.quote", "hso.kyc.gate.log"]]], "fields": ["model"], "limit": 10},
+        )
+        extra_set = {str(m["model"]) for m in extra_models}
+        meta["has_fueltrack_quote_model"] = "hso.fueltrack.quote" in extra_set
+        meta["has_kyc_gate_log"] = "hso.kyc.gate.log" in extra_set
+
+        p_flds = odoo_json2_call(
+            "ir.model.fields",
+            "search_read",
+            {"domain": [["model", "=", "res.partner"], ["name", "ilike", "hso_"]], "fields": ["name"], "limit": 50},
+        )
+        meta["partner_fields"] = {str(f["name"]) for f in p_flds}
     except Exception as exc:
         logger.warning("No se pudo cargar metadata de ruteo Odoo (se usarán valores base): %s", exc)
 
@@ -538,3 +557,356 @@ def exchange_odoo_sso_code(code: str) -> dict[str, Any]:
         )
         resp.raise_for_status()
         return resp.json()
+
+
+def _strip_data_uri_base64(raw_b64: str) -> str:
+    payload = (raw_b64 or "").strip()
+    if payload.startswith("data:") and "," in payload:
+        _, _, payload = payload.partition(",")
+    return payload.strip()
+
+
+def sync_kyc_submission_to_odoo(
+    *,
+    user: Any,
+    document_type: str,
+    document_number: str | None,
+    full_name: str | None,
+    front_filename: str,
+    front_mime: str,
+    front_sha256: str,
+    front_image_base64: str,
+    back_filename: str | None = None,
+    back_mime: str | None = None,
+    back_sha256: str | None = None,
+    back_image_base64: str | None = None,
+) -> dict[str, Any]:
+    """Sincroniza expediente KYC Express con Odoo 19 (ir.attachment, chatter y compuerta G0/G1 -> G2)."""
+    current_local_gate = (getattr(user, "kyc_gate", "G0") or "G0").upper()
+    if not (settings.ODOO_SYNC_ENABLED and is_odoo_configured()):
+        return {
+            "odoo_synced": False,
+            "partner_id": getattr(user, "odoo_partner_id", None),
+            "kyc_gate": current_local_gate,
+            "attachment_ids": [],
+        }
+
+    try:
+        resolved_name = (
+            (full_name or "").strip()
+            or " ".join(p for p in [user.first_name, user.last_name] if p).strip()
+            or user.email
+        )
+        if user.odoo_partner_id and str(user.odoo_partner_id).isdigit():
+            partner_id = int(user.odoo_partner_id)
+            remote_gate = fetch_partner_kyc_gate(partner_id) or current_local_gate
+        else:
+            partner_id, remote_gate = ensure_odoo_partner(
+                email=user.email,
+                full_name=resolved_name,
+                company=user.company,
+                phone=user.phone,
+                website=user.website,
+                is_company=(user.account_type == "business"),
+            )
+
+        meta = _get_odoo_routing_metadata()
+        attachment_ids: list[int] = []
+
+        front_att = odoo_json2_call(
+            "ir.attachment",
+            "create",
+            {
+                "vals_list": [
+                    {
+                        "name": f"KYC_{document_type.upper()}_FRONT_{front_filename}"[:180],
+                        "type": "binary",
+                        "datas": _strip_data_uri_base64(front_image_base64),
+                        "res_model": "res.partner",
+                        "res_id": partner_id,
+                        "mimetype": front_mime,
+                    }
+                ]
+            },
+        )
+        attachment_ids.append(int(front_att[0] if isinstance(front_att, list) else front_att))
+
+        if back_image_base64 and back_filename:
+            back_att = odoo_json2_call(
+                "ir.attachment",
+                "create",
+                {
+                    "vals_list": [
+                        {
+                            "name": f"KYC_{document_type.upper()}_BACK_{back_filename}"[:180],
+                            "type": "binary",
+                            "datas": _strip_data_uri_base64(back_image_base64),
+                            "res_model": "res.partner",
+                            "res_id": partner_id,
+                            "mimetype": back_mime or "application/octet-stream",
+                        }
+                    ]
+                },
+            )
+            attachment_ids.append(int(back_att[0] if isinstance(back_att, list) else back_att))
+
+        safe_doc_type = html.escape(document_type.upper())
+        safe_doc_num = html.escape((document_number or "N/A").strip())
+        safe_full = html.escape(resolved_name)
+        safe_front = html.escape(front_filename)
+        back_html = (
+            f"<br/><strong>Reverso:</strong> {html.escape(back_filename)} "
+            f"(<code>{html.escape((back_sha256 or '')[:16])}…</code>)"
+            if back_filename
+            else ""
+        )
+        audit_html = (
+            f"<p><strong>KYC Express recibido desde HSO Trading Desk</strong></p>"
+            f"<p><strong>Titular:</strong> {safe_full}<br/>"
+            f"<strong>Documento:</strong> {safe_doc_type} · Nº {safe_doc_num}<br/>"
+            f"<strong>Anverso:</strong> {safe_front} (<code>{html.escape(front_sha256[:16])}…</code>)"
+            f"{back_html}<br/>"
+            f"<strong>Adjuntos en Odoo:</strong> {', '.join(f'#{a}' for a in attachment_ids)}</p>"
+        )
+        odoo_json2_call(
+            "mail.message",
+            "create",
+            {
+                "vals_list": [
+                    {
+                        "model": "res.partner",
+                        "res_id": partner_id,
+                        "message_type": "comment",
+                        "body": audit_html,
+                        "attachment_ids": [[6, 0, attachment_ids]],
+                    }
+                ]
+            },
+        )
+
+        # Advance G0/G1 -> G2 (Due Diligence / Screening) without downgrading G5/G6 or overriding G7
+        final_gate = (remote_gate or "G0").upper()
+        if final_gate in ("G0", "G1") and "hso_kyc_gate" in meta["partner_fields"]:
+            prev_gate = final_gate
+            odoo_json2_call(
+                "res.partner",
+                "write",
+                {"ids": [partner_id], "vals": {"hso_kyc_gate": "G2"}},
+            )
+            final_gate = "G2"
+            if user.odoo_lead_id and str(user.odoo_lead_id).isdigit() and "hso_kyc_gate" in meta["crm_lead_fields"]:
+                odoo_json2_call(
+                    "crm.lead",
+                    "write",
+                    {"ids": [int(user.odoo_lead_id)], "vals": {"hso_kyc_gate": "G2"}},
+                )
+            if meta["has_kyc_gate_log"]:
+                odoo_json2_call(
+                    "hso.kyc.gate.log",
+                    "create",
+                    {
+                        "vals_list": [
+                            {
+                                "partner_id": partner_id,
+                                "lead_id": int(user.odoo_lead_id) if (user.odoo_lead_id and str(user.odoo_lead_id).isdigit()) else False,
+                                "company_id": 1,
+                                "from_gate": prev_gate,
+                                "to_gate": "G2",
+                                "reason": f"KYC Express ({document_type.upper()}) enviado desde HSO Trading Desk",
+                            }
+                        ]
+                    },
+                )
+
+        return {
+            "odoo_synced": True,
+            "partner_id": str(partner_id),
+            "kyc_gate": final_gate,
+            "attachment_ids": attachment_ids,
+        }
+    except Exception as exc:
+        logger.warning("Sincronización KYC Express con Odoo omitida para %s: %s", user.email, exc)
+        return {
+            "odoo_synced": False,
+            "partner_id": getattr(user, "odoo_partner_id", None),
+            "kyc_gate": current_local_gate,
+            "attachment_ids": [],
+        }
+
+
+def create_odoo_fueltrack_quote(
+    *,
+    user: Any,
+    symbol: str,
+    asset_name: str,
+    market_mode: str,
+    side: str,
+    quantity: float,
+    unit: str,
+    incoterm: str | None,
+    executed_unit_price: float,
+    total_notional_usd: float,
+    official_gov_benchmark: float = 0.0,
+    fueltrack_dynamic_price: float = 0.0,
+    bid_price: float = 0.0,
+    ask_price: float = 0.0,
+    source_timestamp: str = "",
+    integrity_hash: str = "",
+    origin_hub: str | None = None,
+    destination: str | None = None,
+    transport_mode: str | None = None,
+    notes: str | None = None,
+) -> dict[str, Any]:
+    """Registra una cotización FuelTrack en Odoo 19 (crm.lead oportunidad + hso.fueltrack.quote si está instalado)."""
+    if not (settings.ODOO_SYNC_ENABLED and is_odoo_configured()):
+        raise RuntimeError("Odoo quoting integration is disabled or not configured.")
+
+    full_name = " ".join(p for p in [user.first_name, user.last_name] if p).strip() or user.email.split("@")[0]
+    if user.odoo_partner_id and str(user.odoo_partner_id).isdigit():
+        partner_id = int(user.odoo_partner_id)
+    else:
+        partner_id, _ = ensure_odoo_partner(
+            email=user.email,
+            full_name=full_name,
+            company=user.company,
+            phone=user.phone,
+            website=user.website,
+            is_company=(user.account_type == "business"),
+        )
+
+    meta = _get_odoo_routing_metadata()
+    odoo_quote_id: int | None = None
+    quote_ref = ""
+
+    # 1. If native hso_fueltrack_quoting addon is installed in Odoo 19, create hso.fueltrack.quote
+    if meta["has_fueltrack_quote_model"]:
+        q_vals: dict[str, Any] = {
+            "market_mode": "physical" if market_mode == "physical" else "digital",
+            "symbol": symbol,
+            "asset_name": asset_name,
+            "side": "sell" if side == "sell" else "buy",
+            "quantity": float(quantity),
+            "unit": unit,
+            "incoterm": incoterm or "FOB",
+            "official_gov_benchmark": float(official_gov_benchmark or executed_unit_price),
+            "fueltrack_dynamic_price": float(fueltrack_dynamic_price or executed_unit_price),
+            "fueltrack_bid_price": float(bid_price or executed_unit_price),
+            "fueltrack_ask_price": float(ask_price or executed_unit_price),
+            "source_timestamp": source_timestamp,
+            "source_url": "/api/quotes/submit",
+            "sha256_integrity": integrity_hash,
+            "state": "quoted",
+        }
+        created_q = odoo_json2_call("hso.fueltrack.quote", "create", {"vals_list": [q_vals]})
+        odoo_quote_id = int(created_q[0] if isinstance(created_q, list) else created_q)
+        q_rows = odoo_json2_call(
+            "hso.fueltrack.quote",
+            "search_read",
+            {"domain": [["id", "=", odoo_quote_id]], "fields": ["id", "name"], "limit": 1},
+        )
+        quote_ref = str(q_rows[0].get("name") or f"FTQ-{odoo_quote_id:05d}") if q_rows else f"FTQ-{odoo_quote_id:05d}"
+
+    # 2. Always register commercial Opportunity in Odoo CRM ('Trade Desk Form')
+    lead_fields = meta["crm_lead_fields"]
+    mode_label = "Físico Oil & Gas" if market_mode == "physical" else "Digital (Paper)"
+    side_label = "Compra (Ask)" if side == "buy" else "Venta (Bid)"
+    route_line = ""
+    if origin_hub or destination:
+        route_line = (
+            f"<br/><strong>Ruta:</strong> {html.escape(origin_hub or 'Hub FuelTrack')} &rarr; "
+            f"{html.escape(destination or 'Destino por confirmar')}"
+            + (f" ({html.escape(transport_mode)})" if transport_mode else "")
+        )
+    notes_html = f"<hr/><p><strong>Notas del Trader:</strong><br/>{html.escape(notes.strip())}</p>" if notes and notes.strip() else ""
+    ref_line = f"<br/><strong>Ref. Cotización Odoo:</strong> {html.escape(quote_ref)}" if quote_ref else ""
+
+    desc_html = (
+        f"<p><strong>Cotización Oficial FuelTrack · HSO Trading Desk</strong>{ref_line}</p>"
+        f"<p><strong>Activo:</strong> {html.escape(symbol)} — {html.escape(asset_name)}<br/>"
+        f"<strong>Modalidad:</strong> {mode_label} · {side_label}<br/>"
+        f"<strong>Volumen:</strong> {quantity:,.4f} ({html.escape(unit)})<br/>"
+        f"<strong>Incoterm:</strong> {html.escape(incoterm or 'N/A')}"
+        f"{route_line}<br/>"
+        f"<strong>Precio Unitario FuelTrack:</strong> ${executed_unit_price:,.4f} ({html.escape(unit)})<br/>"
+        f"<strong>Nocional Total Estimado:</strong> ${total_notional_usd:,.2f} USD<br/>"
+        f"<strong>Timestamp Fuente:</strong> {html.escape(source_timestamp)}<br/>"
+        f"<strong>SHA-256 Integridad:</strong> <code>{html.escape(integrity_hash)}</code></p>"
+        f"{notes_html}"
+    )
+
+    lead_vals: dict[str, Any] = {
+        "name": f"Cotización FuelTrack · {symbol} ({quantity:,.0f} {unit.replace('USD/', '')})",
+        "type": "opportunity",
+        "partner_id": partner_id,
+        "contact_name": full_name,
+        "partner_name": user.company or False,
+        "email_from": user.email,
+        "phone": user.phone or False,
+        "expected_revenue": round(float(total_notional_usd), 2),
+        "description": desc_html,
+    }
+    if meta["crm_team_id"]:
+        lead_vals["team_id"] = meta["crm_team_id"]
+    tag_ids = [meta["crm_tags"][t] for t in ("trading desk",) if t in meta["crm_tags"]]
+    if tag_ids and "tag_ids" in lead_fields:
+        lead_vals["tag_ids"] = [[6, 0, tag_ids]]
+    if "hso_consent_accepted" in lead_fields:
+        lead_vals["hso_consent_accepted"] = True
+    if "hso_consent_source" in lead_fields:
+        lead_vals["hso_consent_source"] = "trading_desk_quote"
+    if "hso_counterparty_role" in lead_fields:
+        lead_vals["hso_counterparty_role"] = "buyer" if side == "buy" else "seller"
+
+    created_lead = odoo_json2_call("crm.lead", "create", {"vals_list": [lead_vals]})
+    lead_id = int(created_lead[0] if isinstance(created_lead, list) else created_lead)
+    if not quote_ref:
+        quote_ref = f"CRM-Q-{lead_id:05d}"
+
+    return {
+        "ok": True,
+        "quote_ref": quote_ref,
+        "odoo_lead_id": lead_id,
+        "odoo_quote_id": odoo_quote_id,
+        "partner_id": partner_id,
+        "synced_to_quote_model": bool(odoo_quote_id),
+    }
+
+
+def list_odoo_user_quotes(*, email: str, partner_id: str | int | None = None, limit: int = 20) -> list[dict[str, Any]]:
+    """Lista las cotizaciones FuelTrack registradas en Odoo CRM por el trader autenticado."""
+    if not (settings.ODOO_SYNC_ENABLED and is_odoo_configured()):
+        return []
+
+    clean_email = email.strip().lower()
+    owner_cond: list[Any] = (
+        ["|", ["partner_id", "=", int(partner_id)], ["email_from", "=ilike", clean_email]]
+        if (partner_id and str(partner_id).isdigit())
+        else [["email_from", "=ilike", clean_email]]
+    )
+    domain: list[Any] = ["&", ["name", "ilike", "Cotización FuelTrack"]] + owner_cond
+    rows = odoo_json2_call(
+        "crm.lead",
+        "search_read",
+        {
+            "domain": domain,
+            "fields": ["id", "name", "expected_revenue", "stage_id", "team_id", "create_date"],
+            "limit": max(1, min(limit, 50)),
+            "order": "id desc",
+        },
+    )
+    out: list[dict[str, Any]] = []
+    for r in rows:
+        stage = r["stage_id"][1] if isinstance(r.get("stage_id"), list) and len(r["stage_id"]) > 1 else "New"
+        team = r["team_id"][1] if isinstance(r.get("team_id"), list) and len(r["team_id"]) > 1 else "Trade Desk Form"
+        out.append(
+            {
+                "lead_id": int(r["id"]),
+                "quote_ref": f"CRM-Q-{int(r['id']):05d}",
+                "name": str(r.get("name") or ""),
+                "expected_revenue": float(r.get("expected_revenue") or 0.0),
+                "stage": stage,
+                "team": team,
+                "created_at": str(r.get("create_date") or ""),
+            }
+        )
+    return out

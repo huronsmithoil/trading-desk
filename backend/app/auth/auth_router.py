@@ -54,6 +54,7 @@ from app.integrations.odoo_bridge import (
     gate_to_kyc_status,
     is_observer_gate,
     is_odoo_configured,
+    sync_kyc_submission_to_odoo,
     sync_signup_to_odoo,
     verify_hmac_hex,
 )
@@ -907,6 +908,30 @@ def submit_kyc_express(
         status="PENDING_REVIEW",
     )
     user.kyc_status = "PENDING_REVIEW"
+
+    odoo_sync = sync_kyc_submission_to_odoo(
+        user=user,
+        document_type=body.document_type,
+        document_number=body.document_number,
+        full_name=body.full_name,
+        front_filename=f_name,
+        front_mime=f_mime,
+        front_sha256=f_sha,
+        front_image_base64=body.front_image_base64,
+        back_filename=b_name,
+        back_mime=b_mime,
+        back_sha256=b_sha,
+        back_image_base64=body.back_image_base64,
+    )
+    if odoo_sync.get("partner_id") and not user.odoo_partner_id:
+        user.odoo_partner_id = str(odoo_sync["partner_id"])
+    if odoo_sync.get("odoo_synced") and odoo_sync.get("kyc_gate"):
+        user.kyc_gate = str(odoo_sync["kyc_gate"])
+        if user.kyc_gate in ("G5", "G6"):
+            user.kyc_status = "APPROVED"
+        elif user.kyc_gate == "G7":
+            user.kyc_status = "REVOKED"
+
     db.add(submission)
     db.add(user)
     db.commit()
@@ -921,10 +946,14 @@ def submit_kyc_express(
         ok=True,
         submission_id=submission.id,
         kyc_status=user.kyc_status,
+        kyc_gate=user.kyc_gate or "G0",
         document_type=submission.document_type,
         front_sha256=submission.front_sha256,
         back_sha256=submission.back_sha256,
         submitted_at=submitted_iso,
+        odoo_synced=bool(odoo_sync.get("odoo_synced")),
+        odoo_partner_id=user.odoo_partner_id,
+        odoo_attachment_ids=list(odoo_sync.get("attachment_ids") or []),
     )
 
 
@@ -933,7 +962,17 @@ def get_kyc_status(
     db: Session = Depends(get_db),
     user: User = Depends(_get_current_user),
 ) -> KycStatusResponse:
-    """Return latest KYC submission audit metadata for the authenticated user."""
+    """Return latest KYC submission audit metadata synced with Odoo 19 KYC gate."""
+    if user.odoo_partner_id:
+        remote_gate = fetch_partner_kyc_gate(user.odoo_partner_id)
+        if remote_gate and remote_gate != user.kyc_gate:
+            user.kyc_gate = remote_gate
+            if remote_gate in ("G5", "G6", "G7"):
+                user.kyc_status = gate_to_kyc_status(remote_gate)
+            db.add(user)
+            db.commit()
+
+    gate = user.kyc_gate or "G0"
     latest = (
         db.query(KycSubmission)
         .filter(KycSubmission.user_id == user.id)
@@ -941,10 +980,19 @@ def get_kyc_status(
         .first()
     )
     if not latest:
-        return KycStatusResponse(kyc_status=user.kyc_status, has_submission=False)
+        return KycStatusResponse(
+            kyc_status=user.kyc_status,
+            kyc_gate=gate,
+            observer_mode=is_observer_gate(gate),
+            odoo_partner_id=user.odoo_partner_id,
+            has_submission=False,
+        )
 
     return KycStatusResponse(
         kyc_status=user.kyc_status,
+        kyc_gate=gate,
+        observer_mode=is_observer_gate(gate),
+        odoo_partner_id=user.odoo_partner_id,
         has_submission=True,
         document_type=latest.document_type,
         document_number=latest.document_number,
