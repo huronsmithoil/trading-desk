@@ -10,7 +10,8 @@ interface RecoveryFormProps {
 }
 
 const RecoveryForm: React.FC<RecoveryFormProps> = ({ onSwitchToLogin }) => {
-  const { t } = useLanguage();
+  const { lang, t } = useLanguage();
+  const isEn = lang === "en";
   const [email, setEmail] = useState("");
   const [loading, setLoading] = useState(false);
   const [sent, setSent] = useState(false);
@@ -20,7 +21,7 @@ const RecoveryForm: React.FC<RecoveryFormProps> = ({ onSwitchToLogin }) => {
     e.preventDefault();
     setError("");
     if (!email.trim() || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
-      setError("Please enter a valid email address.");
+      setError(isEn ? "Please enter a valid email address." : "Ingresa un correo electrónico válido.");
       return;
     }
     setLoading(true);
@@ -28,7 +29,7 @@ const RecoveryForm: React.FC<RecoveryFormProps> = ({ onSwitchToLogin }) => {
       await authApi.forgotPassword(email.trim());
       setSent(true);
     } catch (err) {
-      setError(extractApiError(err, "Could not send recovery email"));
+      setError(extractApiError(err, isEn ? "Could not send recovery email" : "No se pudo enviar el correo de recuperación"));
     } finally {
       setLoading(false);
     }

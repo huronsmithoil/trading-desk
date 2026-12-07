@@ -13,6 +13,7 @@ import {
 } from "lucide-react";
 import { useAuth } from "../../context/AuthContext";
 import { useTheme } from "../../context/ThemeContext";
+import { useLanguage } from "../../context/LanguageContext";
 import { extractApiError } from "../../services/httpClient";
 import {
   CounterpartyRole,
@@ -28,6 +29,8 @@ type ActiveTab = "tickets" | "feedback" | "crm";
 const SupportCrmPanel: React.FC = () => {
   const { user, refreshProfile } = useAuth();
   const { darkMode } = useTheme();
+  const { lang } = useLanguage();
+  const isEn = lang === "en";
 
   const [tab, setTab] = useState<ActiveTab>("tickets");
 
@@ -71,11 +74,13 @@ const SupportCrmPanel: React.FC = () => {
       setTickets(res.items);
       setOdooConnected(res.odoo_connected);
     } catch (err) {
-      toast.error(extractApiError(err, "No se pudieron cargar tus tickets de soporte."));
+      toast.error(
+        extractApiError(err, isEn ? "Could not load your support tickets." : "No se pudieron cargar tus tickets de soporte.")
+      );
     } finally {
       setTicketsLoading(false);
     }
-  }, []);
+  }, [isEn]);
 
   useEffect(() => {
     loadTickets();
@@ -93,12 +98,14 @@ const SupportCrmPanel: React.FC = () => {
         message: tkMessage.trim(),
         context_url: typeof window !== "undefined" ? window.location.href : undefined,
       });
-      toast.success(`Ticket #${res.ticket_ref} registrado en ${res.team}`);
+      toast.success(isEn ? `Ticket #${res.ticket_ref} created in ${res.team}` : `Ticket #${res.ticket_ref} registrado en ${res.team}`);
       setTkSubject("");
       setTkMessage("");
       await Promise.all([loadTickets(), refreshProfile()]);
     } catch (err) {
-      toast.error(extractApiError(err, "Error al crear el ticket en HSO Trading Helpdesk."));
+      toast.error(
+        extractApiError(err, isEn ? "Failed to create HSO Trading Helpdesk ticket." : "Error al crear el ticket en HSO Trading Helpdesk.")
+      );
     } finally {
       setTkSubmitting(false);
     }
@@ -116,11 +123,11 @@ const SupportCrmPanel: React.FC = () => {
         rating: fbRating,
         context_url: typeof window !== "undefined" ? window.location.href : undefined,
       });
-      toast.success(`Gracias por tu feedback (Ref #${res.ticket_ref})`);
+      toast.success(isEn ? `Thank you for your feedback (Ref #${res.ticket_ref})` : `Gracias por tu feedback (Ref #${res.ticket_ref})`);
       setFbMessage("");
       await loadTickets();
     } catch (err) {
-      toast.error(extractApiError(err, "Error al enviar feedback."));
+      toast.error(extractApiError(err, isEn ? "Error submitting feedback." : "Error al enviar feedback."));
     } finally {
       setFbSubmitting(false);
     }
@@ -141,12 +148,18 @@ const SupportCrmPanel: React.FC = () => {
         message: crmMessage.trim(),
         context_url: typeof window !== "undefined" ? window.location.href : undefined,
       });
-      toast.success(`Solicitud comercial #${res.lead_id} enviada al equipo HSO Trading.`);
+      toast.success(
+        isEn
+          ? `Commercial inquiry #${res.lead_id} sent to HSO Trading team.`
+          : `Solicitud comercial #${res.lead_id} enviada al equipo HSO Trading.`
+      );
       setCrmSubject("");
       setCrmMessage("");
       await refreshProfile();
     } catch (err) {
-      toast.error(extractApiError(err, "Error al registrar consulta comercial en CRM."));
+      toast.error(
+        extractApiError(err, isEn ? "Error registering CRM inquiry." : "Error al registrar consulta comercial en CRM.")
+      );
     } finally {
       setCrmSubmitting(false);
     }
@@ -184,7 +197,9 @@ const SupportCrmPanel: React.FC = () => {
           <div>
             <div className="flex items-center gap-2">
               <h2 className="text-lg sm:text-xl font-bold">
-                HSO Trading — Centro de Soporte, Feedback y Mesa Comercial
+                {isEn
+                  ? "HSO Trading — Support, Feedback & Commercial Desk"
+                  : "HSO Trading — Centro de Soporte, Feedback y Mesa Comercial"}
               </h2>
               <span
                 className={`text-[11px] font-bold px-2.5 py-0.5 rounded-full ${
@@ -193,12 +208,27 @@ const SupportCrmPanel: React.FC = () => {
                     : "bg-amber-500/15 text-amber-600 dark:text-amber-300"
                 }`}
               >
-                {odooConnected ? "Conectado a Odoo 19" : "Modo Offline"}
+                {odooConnected
+                  ? isEn
+                    ? "Connected to Odoo 19"
+                    : "Conectado a Odoo 19"
+                  : isEn
+                  ? "Offline Mode"
+                  : "Modo Offline"}
               </span>
             </div>
             <p className={`text-xs sm:text-sm mt-1 ${darkMode ? "text-gray-400" : "text-[#646E82]"}`}>
-              Tus tickets técnicos van directo a <strong>External Support</strong>, tus sugerencias a{" "}
-              <strong>Customer Care</strong> y tus requerimientos comerciales al pipeline <strong>CRM</strong> sin duplicados.
+              {isEn ? (
+                <>
+                  Technical tickets route directly to <strong>External Support</strong>, suggestions to{" "}
+                  <strong>Customer Care</strong> and commercial inquiries to our <strong>CRM</strong> pipeline cleanly.
+                </>
+              ) : (
+                <>
+                  Tus tickets técnicos van directo a <strong>External Support</strong>, tus sugerencias a{" "}
+                  <strong>Customer Care</strong> y tus requerimientos comerciales al pipeline <strong>CRM</strong> sin duplicados.
+                </>
+              )}
             </p>
           </div>
 
@@ -208,9 +238,9 @@ const SupportCrmPanel: React.FC = () => {
             }`}
           >
             {[
-              { id: "tickets" as ActiveTab, label: "Soporte Técnico", Icon: Headphones },
+              { id: "tickets" as ActiveTab, label: isEn ? "Technical Support" : "Soporte Técnico", Icon: Headphones },
               { id: "feedback" as ActiveTab, label: "Feedback", Icon: MessageSquare },
-              { id: "crm" as ActiveTab, label: "Contacto Comercial (CRM)", Icon: Briefcase },
+              { id: "crm" as ActiveTab, label: isEn ? "Commercial Inquiry (CRM)" : "Contacto Comercial (CRM)", Icon: Briefcase },
             ].map(({ id, label, Icon }) => {
               const active = tab === id;
               return (
@@ -247,44 +277,47 @@ const SupportCrmPanel: React.FC = () => {
         <div className="grid grid-cols-1 xl:grid-cols-12 gap-6">
           <form onSubmit={handleCreateTicket} className={`xl:col-span-5 space-y-4 ${cardClass}`}>
             <div>
-              <h3 className="text-base font-bold">Crear Ticket en External Support</h3>
+              <h3 className="text-base font-bold">
+                {isEn ? "Create Ticket in External Support" : "Crear Ticket en External Support"}
+              </h3>
               <p className={`text-xs mt-0.5 ${darkMode ? "text-gray-400" : "text-[#646E82]"}`}>
-                Vinculado automáticamente a tu cuenta <strong>{user?.email}</strong>
+                {isEn ? "Automatically linked to your account" : "Vinculado automáticamente a tu cuenta"}{" "}
+                <strong>{user?.email}</strong>
                 {user?.odoo_partner_id ? ` (Partner #${user.odoo_partner_id})` : ""}.
               </p>
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
-                <label className="block text-xs font-semibold mb-1">Categoría</label>
+                <label className="block text-xs font-semibold mb-1">{isEn ? "Category" : "Categoría"}</label>
                 <select
                   value={tkCategory}
                   onChange={(e) => setTkCategory(e.target.value as TicketCategory)}
                   className={inputClass}
                 >
-                  <option value="question">Consulta Operativa</option>
-                  <option value="technical">Soporte Técnico / Datos</option>
-                  <option value="kyc">KYC / Onboarding (G0-G7)</option>
-                  <option value="complaint">Incidencia / Reclamo</option>
+                  <option value="question">{isEn ? "Operational Inquiry" : "Consulta Operativa"}</option>
+                  <option value="technical">{isEn ? "Technical / Data Support" : "Soporte Técnico / Datos"}</option>
+                  <option value="kyc">{isEn ? "KYC / Onboarding (G0-G7)" : "KYC / Onboarding (G0-G7)"}</option>
+                  <option value="complaint">{isEn ? "Incident / Claim" : "Incidencia / Reclamo"}</option>
                 </select>
               </div>
               <div>
-                <label className="block text-xs font-semibold mb-1">Prioridad</label>
+                <label className="block text-xs font-semibold mb-1">{isEn ? "Priority" : "Prioridad"}</label>
                 <select
                   value={tkPriority}
                   onChange={(e) => setTkPriority(e.target.value as TicketPriority)}
                   className={inputClass}
                 >
-                  <option value="0">Baja</option>
-                  <option value="1">Normal</option>
-                  <option value="2">Alta</option>
-                  <option value="3">Urgente</option>
+                  <option value="0">{isEn ? "Low" : "Baja"}</option>
+                  <option value="1">{isEn ? "Normal" : "Normal"}</option>
+                  <option value="2">{isEn ? "High" : "Alta"}</option>
+                  <option value="3">{isEn ? "Urgent" : "Urgente"}</option>
                 </select>
               </div>
             </div>
 
             <div>
-              <label className="block text-xs font-semibold mb-1">Asunto *</label>
+              <label className="block text-xs font-semibold mb-1">{isEn ? "Subject *" : "Asunto *"}</label>
               <input
                 type="text"
                 required
@@ -292,13 +325,19 @@ const SupportCrmPanel: React.FC = () => {
                 maxLength={160}
                 value={tkSubject}
                 onChange={(e) => setTkSubject(e.target.value)}
-                placeholder="Ej. Consulta sobre especificación WTI Cushing o estado KYC"
+                placeholder={
+                  isEn
+                    ? "e.g. Question about WTI Cushing specs or KYC status"
+                    : "Ej. Consulta sobre especificación WTI Cushing o estado KYC"
+                }
                 className={inputClass}
               />
             </div>
 
             <div>
-              <label className="block text-xs font-semibold mb-1">Descripción detallada *</label>
+              <label className="block text-xs font-semibold mb-1">
+                {isEn ? "Detailed Description *" : "Descripción detallada *"}
+              </label>
               <textarea
                 required
                 minLength={5}
@@ -306,7 +345,11 @@ const SupportCrmPanel: React.FC = () => {
                 rows={4}
                 value={tkMessage}
                 onChange={(e) => setTkMessage(e.target.value)}
-                placeholder="Describe tu consulta o incidencia para el equipo de soporte de HSO Trading..."
+                placeholder={
+                  isEn
+                    ? "Describe your inquiry or issue for the HSO Trading support desk..."
+                    : "Describe tu consulta o incidencia para el equipo de soporte de HSO Trading..."
+                }
                 className={inputClass}
               />
             </div>
@@ -317,7 +360,15 @@ const SupportCrmPanel: React.FC = () => {
               className="w-full py-2.5 px-4 rounded-xl bg-red-600 hover:bg-red-700 disabled:opacity-60 text-white text-sm font-bold flex items-center justify-center gap-2 transition-colors cursor-pointer"
             >
               <Send className="w-4 h-4" />
-              <span>{tkSubmitting ? "Enviando a Odoo Helpdesk..." : "Enviar Ticket de Soporte"}</span>
+              <span>
+                {tkSubmitting
+                  ? isEn
+                    ? "Sending to Odoo Helpdesk..."
+                    : "Enviando a Odoo Helpdesk..."
+                  : isEn
+                  ? "Submit Support Ticket"
+                  : "Enviar Ticket de Soporte"}
+              </span>
             </button>
           </form>
 
@@ -325,9 +376,13 @@ const SupportCrmPanel: React.FC = () => {
           <div className={`xl:col-span-7 flex flex-col ${cardClass}`}>
             <div className="flex items-center justify-between gap-2 mb-4">
               <div>
-                <h3 className="text-base font-bold">Mis Tickets en Tiempo Real ({tickets.length})</h3>
+                <h3 className="text-base font-bold">
+                  {isEn ? `My Live Tickets (${tickets.length})` : `Mis Tickets en Tiempo Real (${tickets.length})`}
+                </h3>
                 <p className={`text-xs ${darkMode ? "text-gray-400" : "text-[#646E82]"}`}>
-                  Estado sincronizado directamente desde Odoo 19 Helpdesk
+                  {isEn
+                    ? "Status synchronized directly with Odoo 19 Helpdesk"
+                    : "Estado sincronizado directamente desde Odoo 19 Helpdesk"}
                 </p>
               </div>
               <button
@@ -341,7 +396,7 @@ const SupportCrmPanel: React.FC = () => {
                 }`}
               >
                 <RefreshCw className={`w-3.5 h-3.5 ${ticketsLoading ? "animate-spin" : ""}`} />
-                <span>Actualizar</span>
+                <span>{isEn ? "Refresh" : "Actualizar"}</span>
               </button>
             </div>
 
@@ -358,9 +413,13 @@ const SupportCrmPanel: React.FC = () => {
                 }`}
               >
                 <CheckCircle2 className="w-8 h-8 text-emerald-500 mb-2 opacity-80" />
-                <p className="text-sm font-semibold">No tienes tickets abiertos actualmente</p>
+                <p className="text-sm font-semibold">
+                  {isEn ? "You have no open tickets right now" : "No tienes tickets abiertos actualmente"}
+                </p>
                 <p className="text-xs mt-1">
-                  Cualquier solicitud técnica o feedback que envíes aparecerá aquí con su número de referencia oficial.
+                  {isEn
+                    ? "Any technical inquiry or feedback submitted will appear here with its official reference number."
+                    : "Cualquier solicitud técnica o feedback que envíes aparecerá aquí con su número de referencia oficial."}
                 </p>
               </div>
             ) : (
@@ -394,7 +453,7 @@ const SupportCrmPanel: React.FC = () => {
                     <div className="flex items-center gap-3 mt-2 text-[11px] text-gray-400">
                       <span className="inline-flex items-center gap-1">
                         <Clock className="w-3 h-3" />
-                        {t.created_at || "Reciente"}
+                        {t.created_at || (isEn ? "Recent" : "Reciente")}
                       </span>
                       <span className="uppercase font-semibold">{t.category}</span>
                     </div>
@@ -406,46 +465,52 @@ const SupportCrmPanel: React.FC = () => {
         </div>
       )}
 
-      {/* TAB 2: FEEDBACK DE PLATAFORMA */}
+      {/* TAB 2: FEEDBACK */}
       {tab === "feedback" && (
         <form onSubmit={handleSubmitFeedback} className={`max-w-2xl space-y-4 ${cardClass}`}>
           <div>
-            <h3 className="text-base font-bold">Feedback de Plataforma — Customer Care</h3>
+            <h3 className="text-base font-bold">
+              {isEn ? "Platform Feedback — Customer Care" : "Feedback de Plataforma — Customer Care"}
+            </h3>
             <p className={`text-xs mt-0.5 ${darkMode ? "text-gray-400" : "text-[#646E82]"}`}>
-              Tus comentarios ayudan a mejorar la experiencia de gráficos, velocidad FuelTrack y flujos operativos de HSO Trading.
+              {isEn
+                ? "Your comments help improve chart clarity, FuelTrack quoting speed and HSO Trading workflows."
+                : "Tus comentarios ayudan a mejorar la experiencia de gráficos, velocidad FuelTrack y flujos operativos de HSO Trading."}
             </p>
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
-              <label className="block text-xs font-semibold mb-1">Tipo de comentario</label>
+              <label className="block text-xs font-semibold mb-1">{isEn ? "Feedback Type" : "Tipo de comentario"}</label>
               <select
                 value={fbType}
                 onChange={(e) => setFbType(e.target.value as FeedbackKind)}
                 className={inputClass}
               >
-                <option value="suggestion">Sugerencia de mejora</option>
-                <option value="question">Duda de usabilidad</option>
-                <option value="complaint">Reporte de fricción</option>
+                <option value="suggestion">{isEn ? "Improvement Suggestion" : "Sugerencia de mejora"}</option>
+                <option value="question">{isEn ? "Usability Question" : "Duda de usabilidad"}</option>
+                <option value="complaint">{isEn ? "Friction Report" : "Reporte de fricción"}</option>
               </select>
             </div>
             <div>
-              <label className="block text-xs font-semibold mb-1">Módulo evaluado</label>
+              <label className="block text-xs font-semibold mb-1">{isEn ? "Evaluated Module" : "Módulo evaluado"}</label>
               <select
                 value={fbSurvey}
                 onChange={(e) => setFbSurvey(e.target.value)}
                 className={inputClass}
               >
-                <option value="Chart Experience">Experiencia de Gráficos FuelTrack</option>
-                <option value="First Impression">Impresión General del Desk</option>
-                <option value="Physical Oil & Gas">Catálogo Físico Oil &amp; Gas</option>
-                <option value="KYC & Onboarding">Proceso KYC / Onboarding</option>
+                <option value="Chart Experience">{isEn ? "FuelTrack Chart Experience" : "Experiencia de Gráficos FuelTrack"}</option>
+                <option value="First Impression">{isEn ? "General Desk Impression" : "Impresión General del Desk"}</option>
+                <option value="Physical Oil & Gas">{isEn ? "Physical Oil & Gas Catalog" : "Catálogo Físico Oil & Gas"}</option>
+                <option value="KYC & Onboarding">{isEn ? "KYC / Onboarding Flow" : "Proceso KYC / Onboarding"}</option>
               </select>
             </div>
           </div>
 
           <div>
-            <label className="block text-xs font-semibold mb-1.5">Calificación (1 a 5 estrellas)</label>
+            <label className="block text-xs font-semibold mb-1.5">
+              {isEn ? "Rating (1 to 5 stars)" : "Calificación (1 a 5 estrellas)"}
+            </label>
             <div className="flex items-center gap-2">
               {[1, 2, 3, 4, 5].map((n) => (
                 <button
@@ -453,7 +518,7 @@ const SupportCrmPanel: React.FC = () => {
                   type="button"
                   onClick={() => setFbRating(n)}
                   className="p-1.5 rounded-lg hover:scale-110 transition-transform cursor-pointer"
-                  aria-label={`${n} estrellas`}
+                  aria-label={`${n} ${isEn ? "stars" : "estrellas"}`}
                 >
                   <Star
                     className={`w-6 h-6 ${
@@ -467,7 +532,7 @@ const SupportCrmPanel: React.FC = () => {
           </div>
 
           <div>
-            <label className="block text-xs font-semibold mb-1">Tus comentarios *</label>
+            <label className="block text-xs font-semibold mb-1">{isEn ? "Your comments *" : "Tus comentarios *"}</label>
             <textarea
               required
               minLength={3}
@@ -475,7 +540,11 @@ const SupportCrmPanel: React.FC = () => {
               rows={4}
               value={fbMessage}
               onChange={(e) => setFbMessage(e.target.value)}
-              placeholder="Cuéntanos qué te parece la velocidad de cotizaciones FuelTrack, gráficos o herramientas..."
+              placeholder={
+                isEn
+                  ? "Tell us about FuelTrack quoting speed, charts, or workspace tools..."
+                  : "Cuéntanos qué te parece la velocidad de cotizaciones FuelTrack, gráficos o herramientas..."
+              }
               className={inputClass}
             />
           </div>
@@ -486,7 +555,15 @@ const SupportCrmPanel: React.FC = () => {
             className="py-2.5 px-6 rounded-xl bg-red-600 hover:bg-red-700 disabled:opacity-60 text-white text-sm font-bold inline-flex items-center gap-2 cursor-pointer"
           >
             <Send className="w-4 h-4" />
-            <span>{fbSubmitting ? "Enviando..." : "Enviar Feedback"}</span>
+            <span>
+              {fbSubmitting
+                ? isEn
+                  ? "Sending..."
+                  : "Enviando..."
+                : isEn
+                ? "Submit Feedback"
+                : "Enviar Feedback"}
+            </span>
           </button>
         </form>
       )}
@@ -495,15 +572,27 @@ const SupportCrmPanel: React.FC = () => {
       {tab === "crm" && (
         <form onSubmit={handleSubmitCrm} className={`max-w-3xl space-y-4 ${cardClass}`}>
           <div>
-            <h3 className="text-base font-bold">Mesa Comercial — Solicitud Directa al CRM de HSO Trading</h3>
+            <h3 className="text-base font-bold">
+              {isEn
+                ? "Commercial Desk — Direct Request to HSO Trading CRM"
+                : "Mesa Comercial — Solicitud Directa al CRM de HSO Trading"}
+            </h3>
             <p className={`text-xs mt-0.5 ${darkMode ? "text-gray-400" : "text-[#646E82]"}`}>
-              Registra una oportunidad o consulta comercial en el equipo <strong>Trade Desk Form</strong> de Odoo 19 CRM.
+              {isEn ? (
+                <>
+                  Register a commercial inquiry or opportunity directly in Odoo 19 CRM (<strong>Trade Desk Form</strong>).
+                </>
+              ) : (
+                <>
+                  Registra una oportunidad o consulta comercial en el equipo <strong>Trade Desk Form</strong> de Odoo 19 CRM.
+                </>
+              )}
             </p>
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
-              <label className="block text-xs font-semibold mb-1">Nombre completo *</label>
+              <label className="block text-xs font-semibold mb-1">{isEn ? "Full Name *" : "Nombre completo *"}</label>
               <input
                 type="text"
                 required
@@ -513,7 +602,7 @@ const SupportCrmPanel: React.FC = () => {
               />
             </div>
             <div>
-              <label className="block text-xs font-semibold mb-1">Correo corporativo *</label>
+              <label className="block text-xs font-semibold mb-1">{isEn ? "Corporate Email *" : "Correo corporativo *"}</label>
               <input
                 type="email"
                 required
@@ -523,17 +612,17 @@ const SupportCrmPanel: React.FC = () => {
               />
             </div>
             <div>
-              <label className="block text-xs font-semibold mb-1">Empresa</label>
+              <label className="block text-xs font-semibold mb-1">{isEn ? "Company" : "Empresa"}</label>
               <input
                 type="text"
                 value={crmCompany}
                 onChange={(e) => setCrmCompany(e.target.value)}
-                placeholder="Razón social"
+                placeholder={isEn ? "Legal entity name" : "Razón social"}
                 className={inputClass}
               />
             </div>
             <div>
-              <label className="block text-xs font-semibold mb-1">Teléfono</label>
+              <label className="block text-xs font-semibold mb-1">{isEn ? "Phone" : "Teléfono"}</label>
               <input
                 type="text"
                 value={crmPhone}
@@ -546,41 +635,47 @@ const SupportCrmPanel: React.FC = () => {
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
-              <label className="block text-xs font-semibold mb-1">Rol en la operación</label>
+              <label className="block text-xs font-semibold mb-1">{isEn ? "Counterparty Role" : "Rol en la operación"}</label>
               <select
                 value={crmRole}
                 onChange={(e) => setCrmRole(e.target.value as CounterpartyRole)}
                 className={inputClass}
               >
-                <option value="buyer">Comprador (Offtaker / Buyer)</option>
-                <option value="seller">Suministrador / Productor (Seller)</option>
-                <option value="both">Comprador y Vendedor</option>
-                <option value="broker">Intermediario / Mandatario</option>
+                <option value="buyer">{isEn ? "Buyer / Offtaker" : "Comprador (Offtaker / Buyer)"}</option>
+                <option value="seller">{isEn ? "Supplier / Producer (Seller)" : "Suministrador / Productor (Seller)"}</option>
+                <option value="both">{isEn ? "Buyer & Seller" : "Comprador y Vendedor"}</option>
+                <option value="broker">{isEn ? "Broker / Intermediary" : "Intermediario / Mandatario"}</option>
               </select>
             </div>
             <div>
-              <label className="block text-xs font-semibold mb-1">Producto / Asunto *</label>
+              <label className="block text-xs font-semibold mb-1">{isEn ? "Product / Subject *" : "Producto / Asunto *"}</label>
               <input
                 type="text"
                 required
                 minLength={3}
                 value={crmSubject}
                 onChange={(e) => setCrmSubject(e.target.value)}
-                placeholder="Ej. Cotización WTI / ULSD y cobertura Paper"
+                placeholder={isEn ? "e.g. WTI / ULSD quote & Paper hedge" : "Ej. Cotización WTI / ULSD y cobertura Paper"}
                 className={inputClass}
               />
             </div>
           </div>
 
           <div>
-            <label className="block text-xs font-semibold mb-1">Requerimiento comercial *</label>
+            <label className="block text-xs font-semibold mb-1">
+              {isEn ? "Commercial Requirement *" : "Requerimiento comercial *"}
+            </label>
             <textarea
               required
               minLength={5}
               rows={4}
               value={crmMessage}
               onChange={(e) => setCrmMessage(e.target.value)}
-              placeholder="Indica volumen estimado (BBL/MT), puerto/hub de entrega, ventana y modalidad..."
+              placeholder={
+                isEn
+                  ? "Specify estimated volume (BBL/MT), delivery port/hub, window & modality..."
+                  : "Indica volumen estimado (BBL/MT), puerto/hub de entrega, ventana y modalidad..."
+              }
               className={inputClass}
             />
           </div>
@@ -591,7 +686,15 @@ const SupportCrmPanel: React.FC = () => {
             className="py-2.5 px-6 rounded-xl bg-red-600 hover:bg-red-700 disabled:opacity-60 text-white text-sm font-bold inline-flex items-center gap-2 cursor-pointer"
           >
             <Send className="w-4 h-4" />
-            <span>{crmSubmitting ? "Registrando en CRM..." : "Enviar a Mesa Comercial HSO Trading"}</span>
+            <span>
+              {crmSubmitting
+                ? isEn
+                  ? "Registering in CRM..."
+                  : "Registrando en CRM..."
+                : isEn
+                ? "Send to HSO Trading Desk"
+                : "Enviar a Mesa Comercial HSO Trading"}
+            </span>
           </button>
         </form>
       )}

@@ -3,6 +3,7 @@ import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
 import { Toaster } from "react-hot-toast";
 import { AuthProvider } from "./context/AuthContext";
 import { LanguageProvider } from "./context/LanguageContext";
+import { NotificationsProvider } from "./context/NotificationsContext";
 import { ThemeProvider } from "./context/ThemeContext";
 import { ProtectedRoute, PublicAuthRoute } from "./routes/Guards";
 import GlobalFloatButtons from "./components/GlobalFloatButtons";
@@ -19,7 +20,8 @@ export function App() {
       <ThemeProvider>
         <LanguageProvider>
           <AuthProvider>
-            <Routes>
+            <NotificationsProvider>
+              <Routes>
               <Route path="/" element={<PublicPreviewPage />} />
               <Route
                 path="/login"
@@ -52,6 +54,7 @@ export function App() {
             </Routes>
             <GlobalFloatButtons />
             <Toaster position="top-right" />
+            </NotificationsProvider>
           </AuthProvider>
         </LanguageProvider>
       </ThemeProvider>

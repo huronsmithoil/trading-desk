@@ -17,6 +17,7 @@ import {
 import { FUELTRACK_GEO_MAPS } from "../../data/geoMapsData";
 import { IncotermTransportMode } from "../../services/marketApi";
 import { useTheme } from "../../context/ThemeContext";
+import { useLanguage } from "../../context/LanguageContext";
 
 export interface MapDestinationSelection {
   destinationName: string;
@@ -280,12 +281,14 @@ const InteractiveFreightMap: React.FC<InteractiveFreightMapProps> = ({
   transportModeLabel = "Auto / Pipeline",
   distanceMiles = 445,
   distanceKm = 716,
-  transitTime = "1.4 días",
+  transitTime,
   landedPriceBbl,
   activeZoneId = "",
   onSelectDestination,
 }) => {
   const { darkMode } = useTheme();
+  const { lang } = useLanguage();
+  const isEn = lang === "en";
   const svgRef = useRef<SVGSVGElement | null>(null);
 
   const origIso = useMemo(
@@ -460,10 +463,12 @@ const InteractiveFreightMap: React.FC<InteractiveFreightMapProps> = ({
           </div>
           <div>
             <div className={`text-xs font-extrabold ${darkMode ? "text-white" : "text-[#0D1D3A]"}`}>
-              Cartografía Interactiva de Flete &amp; Ruta
+              {isEn ? "Interactive Freight & Route Cartography" : "Cartografía Interactiva de Flete & Ruta"}
             </div>
             <div className={`text-[10px] ${darkMode ? "text-gray-400" : "text-[#646E82]"}`}>
-              Haz clic en cualquier estado o país en tierra firme para cambiar el destino de envío
+              {isEn
+                ? "Click any inland state or country to change the delivery destination"
+                : "Haz clic en cualquier estado o país en tierra firme para cambiar el destino de envío"}
             </div>
           </div>
         </div>
@@ -488,7 +493,7 @@ const InteractiveFreightMap: React.FC<InteractiveFreightMapProps> = ({
                   : "text-[#646E82] hover:text-[#0D1D3A]"
               }`}
             >
-              EE.UU. (50 Estados)
+              {isEn ? "U.S. (50 States)" : "EE.UU. (50 Estados)"}
             </button>
             <button
               type="button"
@@ -505,7 +510,7 @@ const InteractiveFreightMap: React.FC<InteractiveFreightMapProps> = ({
               }`}
             >
               <Globe2 className="w-3 h-3" />
-              <span>Mapa Mundial</span>
+              <span>{isEn ? "World Map" : "Mapa Mundial"}</span>
             </button>
           </div>
 
@@ -517,7 +522,7 @@ const InteractiveFreightMap: React.FC<InteractiveFreightMapProps> = ({
             <button
               type="button"
               onClick={() => applyZoom(zoomScale * 1.3)}
-              title="Acercar"
+              title={isEn ? "Zoom in" : "Acercar"}
               className="p-1 hover:text-red-600 cursor-pointer"
             >
               <ZoomIn className="w-3.5 h-3.5" />
@@ -526,7 +531,7 @@ const InteractiveFreightMap: React.FC<InteractiveFreightMapProps> = ({
             <button
               type="button"
               onClick={() => applyZoom(zoomScale / 1.3)}
-              title="Alejar"
+              title={isEn ? "Zoom out" : "Alejar"}
               className="p-1 hover:text-red-600 cursor-pointer"
             >
               <ZoomOut className="w-3.5 h-3.5" />
@@ -534,7 +539,7 @@ const InteractiveFreightMap: React.FC<InteractiveFreightMapProps> = ({
             <button
               type="button"
               onClick={() => applyZoom(1.0)}
-              title="Reiniciar encuadre"
+              title={isEn ? "Reset framing" : "Reiniciar encuadre"}
               className="p-1 hover:text-red-600 cursor-pointer"
             >
               <RotateCcw className="w-3 h-3" />
@@ -547,7 +552,11 @@ const InteractiveFreightMap: React.FC<InteractiveFreightMapProps> = ({
       {oceanWarning && (
         <div className="px-4 py-2 bg-red-600/10 border-b border-red-600/30 text-red-600 dark:text-red-400 text-xs font-semibold flex items-center gap-2">
           <Anchor className="w-3.5 h-3.5 shrink-0" />
-          <span>Área marítima abierta: selecciona un estado o país en tierra firme para cotizar entrega logística.</span>
+          <span>
+            {isEn
+              ? "Open maritime area: select an inland state or country to quote logistics delivery."
+              : "Área marítima abierta: selecciona un estado o país en tierra firme para cotizar entrega logística."}
+          </span>
         </div>
       )}
 
@@ -560,7 +569,8 @@ const InteractiveFreightMap: React.FC<InteractiveFreightMapProps> = ({
           <div className="flex items-center gap-2 font-semibold">
             <MapPin className="w-4 h-4 text-amber-500 shrink-0" />
             <span>
-              Destino seleccionado en mapa: <strong>{pendingTarget.destName}</strong>
+              {isEn ? "Destination selected on map:" : "Destino seleccionado en mapa:"}{" "}
+              <strong>{pendingTarget.destName}</strong>
             </span>
           </div>
           <div className="flex items-center gap-2">
@@ -570,7 +580,7 @@ const InteractiveFreightMap: React.FC<InteractiveFreightMapProps> = ({
               className="inline-flex items-center gap-1 px-3 py-1 rounded-lg bg-red-600 hover:bg-red-700 text-white font-bold cursor-pointer transition-colors"
             >
               <CheckCircle2 className="w-3.5 h-3.5" />
-              <span>Confirmar y Recalcular Ruta</span>
+              <span>{isEn ? "Confirm & Recalculate Route" : "Confirmar y Recalcular Ruta"}</span>
             </button>
             <button
               type="button"
@@ -578,7 +588,7 @@ const InteractiveFreightMap: React.FC<InteractiveFreightMapProps> = ({
               className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-current/25 font-semibold cursor-pointer"
             >
               <X className="w-3.5 h-3.5" />
-              <span>Cancelar</span>
+              <span>{isEn ? "Cancel" : "Cancelar"}</span>
             </button>
           </div>
         </div>
@@ -785,13 +795,13 @@ const InteractiveFreightMap: React.FC<InteractiveFreightMapProps> = ({
           }`}
         >
           <span className="inline-flex items-center gap-1">
-            <span className="w-2.5 h-2.5 rounded-full bg-emerald-500" /> Origen
+            <span className="w-2.5 h-2.5 rounded-full bg-emerald-500" /> {isEn ? "Origin" : "Origen"}
           </span>
           <span className="inline-flex items-center gap-1">
-            <span className="w-2.5 h-2.5 rounded-full bg-red-600" /> Destino
+            <span className="w-2.5 h-2.5 rounded-full bg-red-600" /> {isEn ? "Destination" : "Destino"}
           </span>
           <span className="inline-flex items-center gap-1">
-            <span className="w-2.5 h-2.5 rounded-full bg-amber-500" /> Selección
+            <span className="w-2.5 h-2.5 rounded-full bg-amber-500" /> {isEn ? "Selection" : "Selección"}
           </span>
         </div>
 
@@ -808,7 +818,15 @@ const InteractiveFreightMap: React.FC<InteractiveFreightMapProps> = ({
             className="absolute bottom-2.5 right-2.5 px-2.5 py-1.5 rounded-lg bg-[#0D1D3A]/90 text-white text-[10px] font-bold flex items-center gap-1 cursor-pointer hover:bg-red-600 transition-colors"
           >
             <Maximize2 className="w-3 h-3" />
-            <span>{zoomScale > 1.5 ? "Ver EE.UU. Completo" : `Enfocar ${origStateCode}`}</span>
+            <span>
+              {zoomScale > 1.5
+                ? isEn
+                  ? "View Full U.S."
+                  : "Ver EE.UU. Completo"
+                : isEn
+                ? `Focus ${origStateCode}`
+                : `Enfocar ${origStateCode}`}
+            </span>
           </button>
         )}
       </div>
@@ -821,12 +839,12 @@ const InteractiveFreightMap: React.FC<InteractiveFreightMapProps> = ({
       >
         <div className="flex items-start gap-2 min-w-0">
           <span className="px-2 py-0.5 rounded bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 text-[10px] font-extrabold shrink-0">
-            ORIGEN
+            {isEn ? "ORIGIN" : "ORIGEN"}
           </span>
           <div className="min-w-0">
             <div className={`font-bold truncate ${darkMode ? "text-white" : "text-[#0D1D3A]"}`}>{originName}</div>
             <div className={`text-[10px] ${darkMode ? "text-gray-400" : "text-[#646E82]"}`}>
-              Punto Incoterm [{incoterm}]
+              {isEn ? "Incoterm Point" : "Punto Incoterm"} [{incoterm}]
             </div>
           </div>
         </div>
@@ -846,7 +864,7 @@ const InteractiveFreightMap: React.FC<InteractiveFreightMapProps> = ({
               {effectiveMiles.toFixed(1)} mi &bull; {effectiveKm.toFixed(0)} km
             </div>
             <div className={`text-[10px] ${darkMode ? "text-gray-400" : "text-[#646E82]"}`}>
-              {transportModeLabel} &bull; {transitTime}
+              {transportModeLabel} &bull; {transitTime || (isEn ? "1.4 days" : "1.4 días")}
             </div>
           </div>
         </div>
@@ -855,11 +873,15 @@ const InteractiveFreightMap: React.FC<InteractiveFreightMapProps> = ({
           <div className="min-w-0 md:text-right">
             <div className={`font-bold truncate ${darkMode ? "text-white" : "text-[#0D1D3A]"}`}>{destName}</div>
             <div className="text-[11px] font-extrabold text-emerald-600 dark:text-emerald-400 tabular-nums">
-              {landedPriceBbl !== undefined ? `Prom. $${landedPriceBbl.toFixed(2)} /bbl` : "Destino Seleccionado"}
+              {landedPriceBbl !== undefined
+                ? `${isEn ? "Avg." : "Prom."} $${landedPriceBbl.toFixed(2)} /bbl`
+                : isEn
+                ? "Selected Destination"
+                : "Destino Seleccionado"}
             </div>
           </div>
           <span className="px-2 py-0.5 rounded bg-red-600/15 text-red-600 dark:text-red-400 text-[10px] font-extrabold shrink-0">
-            DESTINO
+            {isEn ? "DEST." : "DESTINO"}
           </span>
         </div>
       </div>
@@ -871,7 +893,7 @@ const InteractiveFreightMap: React.FC<InteractiveFreightMapProps> = ({
         }`}
       >
         <span className={`text-[10px] font-bold uppercase tracking-wider mr-1 ${darkMode ? "text-gray-400" : "text-[#646E82]"}`}>
-          Corredores Rápidos:
+          {isEn ? "Quick Corridors:" : "Corredores Rápidos:"}
         </span>
         {QUICK_CORRIDORS.map((c) => {
           const destLower = destName.toLowerCase();

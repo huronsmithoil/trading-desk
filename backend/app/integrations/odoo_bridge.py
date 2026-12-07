@@ -910,3 +910,147 @@ def list_odoo_user_quotes(*, email: str, partner_id: str | int | None = None, li
             }
         )
     return out
+
+
+def _resolve_odoo_partner_ids(*, email: str, partner_id: str | int | None = None) -> list[int]:
+    """Resolve authenticated partner IDs in Odoo 19 scoped strictly to user partner_id or email."""
+    ids: list[int] = []
+    if partner_id and str(partner_id).isdigit():
+        ids.append(int(partner_id))
+        return ids
+    clean_email = email.strip().lower()
+    if not clean_email:
+        return ids
+    rows = odoo_json2_call(
+        "res.partner",
+        "search_read",
+        {"domain": [["email", "=ilike", clean_email]], "fields": ["id"], "limit": 5},
+    )
+    for row in rows:
+        if isinstance(row, dict) and str(row.get("id", "")).isdigit():
+            ids.append(int(row["id"]))
+    return ids
+
+
+def _build_odoo_invoice_portal_url(invoice_id: int, access_token: str | None) -> str | None:
+    base = (settings.ODOO_URL or "").strip().rstrip("/")
+    if not base:
+        return None
+    if access_token:
+        return f"{base}/my/invoices/{int(invoice_id)}?access_token={access_token}"
+    return f"{base}/my/invoices/{int(invoice_id)}"
+
+
+def list_customer_invoices_odoo(
+    *,
+    email: str,
+    partner_id: str | int | None = None,
+    limit: int = 100,
+    offset: int = 0,
+    include_paid: bool = True,
+) -> list[dict[str, Any]]:
+    """Query Odoo 19 account.move invoices strictly owned by the authenticated user."""
+    if not (settings.ODOO_SYNC_ENABLED and is_odoo_configured()):
+        return []
+
+    partner_ids = _resolve_odoo_partner_ids(email=email, partner_id=partner_id)
+    if not partner_ids:
+        return []
+
+    domain: list[Any] = [
+        ["partner_id", "in", partner_ids],
+        ["move_type", "in", ["out_invoice", "out_refund"]],
+        ["state", "!=", "cancel"],
+    ]
+    if not include_paid:
+        domain.append(["payment_state", "!=", "paid"])
+
+    rows = odoo_json2_call(
+        "account.move",
+        "search_read",
+        {
+            "domain": domain,
+            "fields": [
+                "id",
+                "name",
+                "partner_id",
+                "invoice_date",
+                "invoice_date_due",
+                "amount_total",
+                "amount_residual",
+                "amount_untaxed",
+                "amount_tax",
+                "currency_id",
+                "state",
+                "payment_state",
+                "move_type",
+                "access_token",
+            ],
+            "limit": max(1, min(limit, 500)),
+            "offset": max(0, offset),
+            "order": "invoice_date desc, id desc",
+        },
+    )
+    invoices: list[dict[str, Any]] = []
+    for inv in rows:
+        inv_id = int(inv["id"])
+        p_raw = inv.get("partner_id")
+        p_name = p_raw[1] if isinstance(p_raw, list) and len(p_raw) > 1 else None
+        c_raw = inv.get("currency_id")
+        currency_sym = c_raw[1] if isinstance(c_raw, list) and len(c_raw) > 1 else "USD"
+        token = str(inv.get("access_token") or "") or None
+        invoices.append(
+            {
+                "id": inv_id,
+                "name": str(inv.get("name") or f"INV-{inv_id}"),
+                "partner_name": p_name,
+                "invoice_date": inv.get("invoice_date") or None,
+                "invoice_date_due": inv.get("invoice_date_due") or None,
+                "amount_total": round(float(inv.get("amount_total") or 0.0), 2),
+                "amount_residual": round(float(inv.get("amount_residual") or 0.0), 2),
+                "amount_untaxed": round(float(inv.get("amount_untaxed") or 0.0), 2)
+                if inv.get("amount_untaxed") is not None
+                else None,
+                "amount_tax": round(float(inv.get("amount_tax") or 0.0), 2)
+                if inv.get("amount_tax") is not None
+                else None,
+                "currency_symbol": currency_sym,
+                "state": str(inv.get("state") or "draft"),
+                "payment_state": str(inv.get("payment_state") or "not_paid"),
+                "move_type": str(inv.get("move_type") or "out_invoice"),
+                "invoice_portal_url": _build_odoo_invoice_portal_url(inv_id, token),
+            }
+        )
+    return invoices
+
+
+def get_customer_invoice_portal_url_odoo(
+    *,
+    invoice_id: int,
+    email: str,
+    partner_id: str | int | None = None,
+) -> str | None:
+    """Validate ownership of a single Odoo 19 invoice and return its portal URL."""
+    if not (settings.ODOO_SYNC_ENABLED and is_odoo_configured()):
+        return None
+    partner_ids = _resolve_odoo_partner_ids(email=email, partner_id=partner_id)
+    if not partner_ids:
+        return None
+    rows = odoo_json2_call(
+        "account.move",
+        "search_read",
+        {
+            "domain": [
+                ["id", "=", int(invoice_id)],
+                ["partner_id", "in", partner_ids],
+                ["move_type", "in", ["out_invoice", "out_refund"]],
+            ],
+            "fields": ["id", "access_token"],
+            "limit": 1,
+        },
+    )
+    if not rows:
+        return None
+    token = str(rows[0].get("access_token") or "") or None
+    return _build_odoo_invoice_portal_url(int(rows[0]["id"]), token)
+

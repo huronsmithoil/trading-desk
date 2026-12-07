@@ -13,7 +13,8 @@ interface RegisterFormProps {
 }
 
 const RegisterForm: React.FC<RegisterFormProps> = ({ onSwitchToLogin }) => {
-  const { t } = useLanguage();
+  const { lang, t } = useLanguage();
+  const isEn = lang === "en";
   const [accountType, setAccountType] = useState<AccountType>("business");
   const [email, setEmail] = useState("");
   const [firstName, setFirstName] = useState("");
@@ -39,23 +40,31 @@ const RegisterForm: React.FC<RegisterFormProps> = ({ onSwitchToLogin }) => {
     setError("");
 
     if (!email.trim() || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
-      setError("Please enter a valid email address.");
+      setError(isEn ? "Please enter a valid email address." : "Ingresa un correo electrónico válido.");
       return;
     }
     if (!firstName.trim() || !lastName.trim()) {
-      setError("First name and last name are required.");
+      setError(isEn ? "First name and last name are required." : "El nombre y apellido son obligatorios.");
       return;
     }
     if (isBusiness && (!company.trim() || !website.trim() || !employeeCount.trim())) {
-      setError("Company name, website, and employee count are required for Business accounts.");
+      setError(
+        isEn
+          ? "Company name, website, and employee count are required for Business accounts."
+          : "Empresa, sitio web y cantidad de empleados son obligatorios para cuentas Empresariales."
+      );
       return;
     }
     if (!country.trim() || !phone.trim()) {
-      setError("Country and phone number are required.");
+      setError(isEn ? "Country and phone number are required." : "El país y número telefónico son obligatorios.");
       return;
     }
     if (!acceptTerms || !acceptPrivacy) {
-      setError("Please accept both Terms & Conditions and Privacy Policy.");
+      setError(
+        isEn
+          ? "Please accept both Terms & Conditions and Privacy Policy."
+          : "Debes aceptar los Términos y Condiciones y la Política de Privacidad."
+      );
       return;
     }
 
@@ -76,7 +85,7 @@ const RegisterForm: React.FC<RegisterFormProps> = ({ onSwitchToLogin }) => {
       setDevActivationUrl(res.dev_activation_url || null);
       toast.success(t.auth.signupSuccessTitle);
     } catch (err) {
-      setError(extractApiError(err, "Registration failed"));
+      setError(extractApiError(err, isEn ? "Registration failed" : "Error en el registro"));
     } finally {
       setLoading(false);
     }
@@ -89,7 +98,9 @@ const RegisterForm: React.FC<RegisterFormProps> = ({ onSwitchToLogin }) => {
       await authApi.resendActivation(registeredEmail);
       toast.success(t.auth.resendSuccess);
     } catch (err) {
-      toast.error(extractApiError(err, "Could not resend verification email"));
+      toast.error(
+        extractApiError(err, isEn ? "Could not resend verification email" : "No se pudo reenviar el correo de verificación")
+      );
     } finally {
       setResending(false);
     }
@@ -114,16 +125,28 @@ const RegisterForm: React.FC<RegisterFormProps> = ({ onSwitchToLogin }) => {
         {devPath && (
           <div className="p-4 rounded-xl bg-amber-50 border border-amber-200 text-left space-y-2">
             <p className="text-xs font-bold uppercase tracking-wider text-amber-800">
-              Modo Prueba Local (SMTP sin contraseña configurada)
+              {isEn
+                ? "Local Test Mode (SMTP without configured password)"
+                : "Modo Prueba Local (SMTP sin contraseña configurada)"}
             </p>
             <p className="text-xs text-amber-700">
-              En producción este enlace llega por correo desde <strong>info@hsotrading.com</strong>. Para probar localmente ahora mismo:
+              {isEn ? (
+                <>
+                  In production this link arrives via email from <strong>info@hsotrading.com</strong>. To test locally
+                  right now:
+                </>
+              ) : (
+                <>
+                  En producción este enlace llega por correo desde <strong>info@hsotrading.com</strong>. Para probar
+                  localmente ahora mismo:
+                </>
+              )}
             </p>
             <Link
               to={devPath}
               className="inline-flex items-center justify-center w-full py-2.5 px-4 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold transition-colors"
             >
-              Abrir enlace de activación →
+              {isEn ? "Open activation link →" : "Abrir enlace de activación →"}
             </Link>
           </div>
         )}

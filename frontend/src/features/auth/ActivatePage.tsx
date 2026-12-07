@@ -6,6 +6,7 @@ import toast from "react-hot-toast";
 import { ActivationInfo, authApi } from "../../services/authApi";
 import { extractApiError } from "../../services/httpClient";
 import { useAuth } from "../../context/AuthContext";
+import { useLanguage } from "../../context/LanguageContext";
 
 function usePasswordStrength(password: string) {
   const checks = useMemo(
@@ -22,6 +23,8 @@ function usePasswordStrength(password: string) {
 }
 
 const ActivatePage: React.FC = () => {
+  const { lang } = useLanguage();
+  const isEn = lang === "en";
   const [searchParams] = useSearchParams();
   const token = useMemo(() => searchParams.get("t") || "", [searchParams]);
   const navigate = useNavigate();
@@ -43,7 +46,7 @@ const ActivatePage: React.FC = () => {
     let alive = true;
     (async () => {
       if (!token) {
-        setError("Missing activation token.");
+        setError(isEn ? "Missing activation token." : "Token de activación faltante.");
         setLoading(false);
         return;
       }
@@ -51,7 +54,7 @@ const ActivatePage: React.FC = () => {
         const data = await authApi.getActivationDetails(token);
         if (alive) setInfo(data);
       } catch (err) {
-        if (alive) setError(extractApiError(err, "Invalid or expired activation token."));
+        if (alive) setError(extractApiError(err, isEn ? "Invalid or expired activation token." : "Token de activación inválido o expirado."));
       } finally {
         if (alive) setLoading(false);
       }
@@ -59,16 +62,20 @@ const ActivatePage: React.FC = () => {
     return () => {
       alive = false;
     };
-  }, [token]);
+  }, [token, isEn]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (strength < 4) {
-      setError("Password must have 8+ characters, uppercase, lowercase, and a number.");
+      setError(
+        isEn
+          ? "Password must have 8+ characters, uppercase, lowercase, and a number."
+          : "La contraseña debe tener 8+ caracteres, mayúscula, minúscula y número."
+      );
       return;
     }
     if (pwd !== pwd2) {
-      setError("Passwords do not match.");
+      setError(isEn ? "Passwords do not match." : "Las contraseñas no coinciden.");
       return;
     }
 
@@ -78,12 +85,12 @@ const ActivatePage: React.FC = () => {
       const res = await authApi.completeActivation(token, pwd);
       setSession(res.access_token, res.refresh_token || null, res.user || null, true);
       setDone(true);
-      toast.success("Account verified and activated!");
+      toast.success(isEn ? "Account verified and activated!" : "¡Cuenta verificada y activada!");
       window.setTimeout(() => {
         navigate("/home", { replace: true });
       }, 1500);
     } catch (err) {
-      setError(extractApiError(err, "Could not activate account."));
+      setError(extractApiError(err, isEn ? "Could not activate account." : "No se pudo activar la cuenta."));
       setSaving(false);
     }
   };
@@ -91,7 +98,7 @@ const ActivatePage: React.FC = () => {
   if (loading) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-[#070e1b] text-slate-300 text-sm">
-        Validating verification link...
+        {isEn ? "Validating verification link..." : "Validando enlace de verificación..."}
       </div>
     );
   }
@@ -112,7 +119,7 @@ const ActivatePage: React.FC = () => {
                   HSO Trading
                 </span>
               </div>
-              <h2 className="text-xl font-bold">Account Activation</h2>
+              <h2 className="text-xl font-bold">{isEn ? "Account Activation" : "Activación de Cuenta"}</h2>
               <div className="bg-red-950/60 border border-red-500/40 text-red-200 px-4 py-3.5 rounded-xl text-sm">
                 {error}
               </div>
@@ -121,7 +128,7 @@ const ActivatePage: React.FC = () => {
                 onClick={() => navigate("/login")}
                 className="w-full py-3 px-4 rounded-xl bg-gray-700 hover:bg-gray-600 border border-gray-600 text-sm font-semibold cursor-pointer"
               >
-                Back to Login
+                {isEn ? "Back to Login" : "Volver al Login"}
               </button>
             </motion.div>
           ) : !done ? (
@@ -133,9 +140,11 @@ const ActivatePage: React.FC = () => {
                     HSO Trading
                   </span>
                 </div>
-                <h2 className="text-xl font-bold mt-3">Activate Your Account</h2>
+                <h2 className="text-xl font-bold mt-3">{isEn ? "Activate Your Account" : "Activa tu Cuenta"}</h2>
                 <p className="text-xs text-gray-300 mt-1">
-                  Verified via <strong className="text-white">info@hsotrading.com</strong> &mdash; set your access password
+                  {isEn ? "Verified via" : "Verificado vía"}{" "}
+                  <strong className="text-white">info@hsotrading.com</strong> &mdash;{" "}
+                  {isEn ? "set your access password" : "define tu contraseña de acceso"}
                 </p>
               </div>
 
@@ -147,7 +156,7 @@ const ActivatePage: React.FC = () => {
                   </div>
                   {(info.first_name || info.last_name) && (
                     <div className="flex justify-between">
-                      <span className="text-gray-400">Name:</span>
+                      <span className="text-gray-400">{isEn ? "Name:" : "Nombre:"}</span>
                       <span className="font-semibold text-white">
                         {[info.first_name, info.last_name].filter(Boolean).join(" ")}
                       </span>
@@ -155,7 +164,7 @@ const ActivatePage: React.FC = () => {
                   )}
                   {info.company && (
                     <div className="flex justify-between">
-                      <span className="text-gray-400">Company:</span>
+                      <span className="text-gray-400">{isEn ? "Company:" : "Empresa:"}</span>
                       <span className="font-semibold text-white">{info.company}</span>
                     </div>
                   )}
@@ -170,7 +179,9 @@ const ActivatePage: React.FC = () => {
 
               <form onSubmit={handleSubmit} className="space-y-4">
                 <div>
-                  <label className="block text-xs font-medium text-gray-300 mb-1.5">New Password</label>
+                  <label className="block text-xs font-medium text-gray-300 mb-1.5">
+                    {isEn ? "New Password" : "Nueva Contraseña"}
+                  </label>
                   <div className="relative">
                     <Lock className="w-4 h-4 text-gray-500 absolute left-3.5 top-1/2 -translate-y-1/2" />
                     <input
@@ -180,7 +191,7 @@ const ActivatePage: React.FC = () => {
                         setPwd(e.target.value);
                         setError(null);
                       }}
-                      placeholder="Create a strong password"
+                      placeholder={isEn ? "Create a strong password" : "Crea una contraseña segura"}
                       className="w-full pl-10 pr-10 py-3 bg-gray-900 border border-gray-700 rounded-xl text-sm text-white focus:outline-none focus:ring-2 focus:ring-red-500"
                     />
                     <button
@@ -212,16 +223,26 @@ const ActivatePage: React.FC = () => {
                       ))}
                     </div>
                     <div className="grid grid-cols-2 gap-1 text-[11px] text-gray-400">
-                      <span className={checks.length ? "text-emerald-400" : ""}>{checks.length ? "✓" : "○"} 8+ characters</span>
-                      <span className={checks.uppercase ? "text-emerald-400" : ""}>{checks.uppercase ? "✓" : "○"} Uppercase</span>
-                      <span className={checks.lowercase ? "text-emerald-400" : ""}>{checks.lowercase ? "✓" : "○"} Lowercase</span>
-                      <span className={checks.numbers ? "text-emerald-400" : ""}>{checks.numbers ? "✓" : "○"} Number</span>
+                      <span className={checks.length ? "text-emerald-400" : ""}>
+                        {checks.length ? "✓" : "○"} {isEn ? "8+ characters" : "8+ caracteres"}
+                      </span>
+                      <span className={checks.uppercase ? "text-emerald-400" : ""}>
+                        {checks.uppercase ? "✓" : "○"} {isEn ? "Uppercase" : "Mayúscula"}
+                      </span>
+                      <span className={checks.lowercase ? "text-emerald-400" : ""}>
+                        {checks.lowercase ? "✓" : "○"} {isEn ? "Lowercase" : "Minúscula"}
+                      </span>
+                      <span className={checks.numbers ? "text-emerald-400" : ""}>
+                        {checks.numbers ? "✓" : "○"} {isEn ? "Number" : "Número"}
+                      </span>
                     </div>
                   </div>
                 )}
 
                 <div>
-                  <label className="block text-xs font-medium text-gray-300 mb-1.5">Confirm Password</label>
+                  <label className="block text-xs font-medium text-gray-300 mb-1.5">
+                    {isEn ? "Confirm Password" : "Confirmar Contraseña"}
+                  </label>
                   <div className="relative">
                     <Lock className="w-4 h-4 text-gray-500 absolute left-3.5 top-1/2 -translate-y-1/2" />
                     <input
@@ -231,7 +252,7 @@ const ActivatePage: React.FC = () => {
                         setPwd2(e.target.value);
                         setError(null);
                       }}
-                      placeholder="Re-type password"
+                      placeholder={isEn ? "Re-type password" : "Repite la contraseña"}
                       className="w-full pl-10 pr-10 py-3 bg-gray-900 border border-gray-700 rounded-xl text-sm text-white focus:outline-none focus:ring-2 focus:ring-red-500"
                     />
                     <button
@@ -246,7 +267,7 @@ const ActivatePage: React.FC = () => {
 
                 {pwd2 && pwd === pwd2 && strength === 4 && (
                   <p className="text-xs text-emerald-400 flex items-center gap-1.5">
-                    <Check className="w-3.5 h-3.5" /> Passwords match
+                    <Check className="w-3.5 h-3.5" /> {isEn ? "Passwords match" : "Las contraseñas coinciden"}
                   </p>
                 )}
 
@@ -255,7 +276,7 @@ const ActivatePage: React.FC = () => {
                   disabled={saving || strength < 4 || pwd !== pwd2}
                   className="w-full py-3.5 px-4 rounded-xl bg-gradient-to-r from-red-600 to-red-800 hover:from-red-500 hover:to-red-700 disabled:opacity-50 text-white font-bold text-sm uppercase tracking-wider shadow-lg transition-all cursor-pointer"
                 >
-                  {saving ? "Activating..." : "Activate Account"}
+                  {saving ? (isEn ? "Activating..." : "Activando...") : isEn ? "Activate Account" : "Activar Cuenta"}
                 </button>
               </form>
             </motion.div>
@@ -264,14 +285,16 @@ const ActivatePage: React.FC = () => {
               <div className="mx-auto w-20 h-20 rounded-full bg-emerald-500/20 border border-emerald-400/40 flex items-center justify-center text-emerald-400">
                 <ShieldCheck className="w-10 h-10" />
               </div>
-              <h3 className="text-2xl font-bold">Account Activated!</h3>
-              <p className="text-sm text-gray-300">Entering your HSO Trading Dashboard...</p>
+              <h3 className="text-2xl font-bold">{isEn ? "Account Activated!" : "¡Cuenta Activada!"}</h3>
+              <p className="text-sm text-gray-300">
+                {isEn ? "Entering your HSO Trading Dashboard..." : "Ingresando a tu Dashboard HSO Trading..."}
+              </p>
               <button
                 type="button"
                 onClick={() => navigate("/home", { replace: true })}
                 className="w-full py-3 px-4 rounded-xl bg-red-600 hover:bg-red-700 text-white font-bold text-sm cursor-pointer"
               >
-                Open Dashboard Now
+                {isEn ? "Open Dashboard Now" : "Abrir Dashboard Ahora"}
               </button>
             </motion.div>
           )}

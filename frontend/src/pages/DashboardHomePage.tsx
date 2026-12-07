@@ -14,6 +14,7 @@ import {
 import DashboardLayout, { DashboardSectionKey } from "../layouts/DashboardLayout";
 import { useAuth } from "../context/AuthContext";
 import { useTheme } from "../context/ThemeContext";
+import { useLanguage } from "../context/LanguageContext";
 import { useMarketFavorites } from "../hooks/useMarketFavorites";
 import InteractivePriceChart from "../components/markets/InteractivePriceChart";
 import HsoLoadingOverlay from "../components/ui/HsoLoadingOverlay";
@@ -25,6 +26,8 @@ import MarketsExplorerPanel from "../components/markets/MarketsExplorerPanel";
 import DashboardsPanel from "../components/dashboards/DashboardsPanel";
 import PortfolioPanel from "../components/portfolio/PortfolioPanel";
 import SupportCrmPanel from "../components/support/SupportCrmPanel";
+import TransactionsBillingPanel from "../components/transactions/TransactionsBillingPanel";
+import P2PVisualPanel from "../components/p2p/P2PVisualPanel";
 import {
   KycStatusResponse,
   LiveCandleTick,
@@ -51,7 +54,9 @@ const CARD_BADGE_CLASSES = [
 const DashboardHomePage: React.FC = () => {
   const { user, refreshProfile } = useAuth();
   const { darkMode } = useTheme();
-  const { isFavorite, toggleFavorite } = useMarketFavorites();
+  const { lang } = useLanguage();
+  const isEn = lang === "en";
+  const { favorites, isFavorite, toggleFavorite, sortByFavorites } = useMarketFavorites();
 
   const [activeSection, setActiveSection] = useState<DashboardSectionKey>("Home");
   const [scope, setScope] = useState<MarketScope>("physical");
@@ -91,7 +96,7 @@ const DashboardHomePage: React.FC = () => {
       try {
         const res = await fetchMarketsOverview({
           scope,
-          category: selectedCategory,
+          category: selectedCategory === "__FAVORITES__" ? "All" : selectedCategory,
           search: streamSearch,
           limit: 300,
         });
@@ -109,7 +114,12 @@ const DashboardHomePage: React.FC = () => {
               return inBench;
             }
           }
-          return res.items[0] || res.benchmarks[0] || null;
+          return (
+            res.items.find((x) => favorites.includes(x.symbol.toUpperCase())) ||
+            res.items[0] ||
+            res.benchmarks[0] ||
+            null
+          );
         });
       } catch {
         if (active) setOverview(null);
@@ -160,7 +170,7 @@ const DashboardHomePage: React.FC = () => {
 
     fetchMarketsOverview({
       scope: curScope,
-      category: curCat,
+      category: curCat === "__FAVORITES__" ? "All" : curCat,
       search: curSearch,
       limit: 300,
     })
@@ -258,12 +268,37 @@ const DashboardHomePage: React.FC = () => {
 
   const sortedOverviewItems = useMemo(() => {
     const items = overview?.items || [];
-    return [...items].sort((a, b) => {
-      const favA = isFavorite(a.symbol) ? 0 : 1;
-      const favB = isFavorite(b.symbol) ? 0 : 1;
-      return favA - favB;
-    });
-  }, [overview?.items, isFavorite]);
+    const filteredByFav =
+      selectedCategory === "__FAVORITES__" ? items.filter((m) => isFavorite(m.symbol)) : items;
+    return sortByFavorites(filteredByFav);
+  }, [overview?.items, selectedCategory, isFavorite, sortByFavorites]);
+
+  const homeFavCount = useMemo(
+    () => (overview?.items || []).filter((m) => isFavorite(m.symbol)).length,
+    [overview?.items, isFavorite]
+  );
+
+  const topBenchmarkCards = useMemo(() => {
+    const poolMap = new Map<string, MarketItem>();
+    for (const item of [...allCatalog, ...(overview?.items || []), ...(overview?.benchmarks || [])]) {
+      if (!poolMap.has(item.symbol)) {
+        poolMap.set(item.symbol, item);
+      }
+    }
+    const starred: MarketItem[] = [];
+    for (const sym of favorites) {
+      const match = poolMap.get(sym);
+      if (match) starred.push(match);
+    }
+    const result: MarketItem[] = [...starred.slice(0, 4)];
+    for (const bm of overview?.benchmarks || []) {
+      if (result.length >= 4) break;
+      if (!result.some((r) => r.symbol === bm.symbol)) {
+        result.push(bm);
+      }
+    }
+    return result;
+  }, [allCatalog, overview?.items, overview?.benchmarks, favorites]);
 
   const periodStats = useMemo(() => {
     const pts = ohlcv?.points || [];
@@ -287,7 +322,7 @@ const DashboardHomePage: React.FC = () => {
   const isDailyPositive = (dailyDelta ?? 0) >= 0;
   const isChartPositive = (ohlcv?.change_pct ?? dailyDelta ?? 0) >= 0;
   const sourceStatus = overview?.source_status || "SOURCE_UNAVAILABLE";
-  const categories = ["All", ...(overview?.categories || [])];
+  const categories = ["All", "__FAVORITES__", ...(overview?.categories || [])];
 
   const handleSelectMarket = (item: MarketItem) => {
     setSelectedMarket(item);
@@ -314,7 +349,10 @@ const DashboardHomePage: React.FC = () => {
             <div className="flex items-center gap-2.5 font-medium">
               <ShieldAlert className="w-4 h-4 text-amber-500 shrink-0" />
               <span>
-                <strong>Identity Verification (KYC):</strong> Your account is not verified yet. Complete identity verification inside the dashboard when ready for physical Oil &amp; Gas operations.
+                <strong>{isEn ? "Identity Verification (KYC):" : "Verificación de Identidad (KYC):"}</strong>{" "}
+                {isEn
+                  ? "Your account is not verified yet. Complete identity verification inside the dashboard when ready for physical Oil & Gas operations."
+                  : "Tu cuenta aún no está verificada. Completa el trámite de identidad dentro del dashboard cuando estés listo para operar crudo y gas físico."}
               </span>
             </div>
             <button
@@ -326,7 +364,7 @@ const DashboardHomePage: React.FC = () => {
                   : "bg-amber-200/70 hover:bg-amber-300/80 text-amber-900"
               }`}
             >
-              <span>Complete KYC</span>
+              <span>{isEn ? "Complete KYC" : "Completar KYC"}</span>
               <ChevronRight className="w-3.5 h-3.5" />
             </button>
           </motion.div>
@@ -391,14 +429,46 @@ const DashboardHomePage: React.FC = () => {
               <MarketsExplorerPanel
                 initialScope="all"
                 askMarketMode
-                title="Market Price — Mercado Digital (Papers) & Físico"
-                subtitle="Elige entre Mercado Digital (+200 commodities unificados) o Mercado Físico Oil & Gas (92 activos) y cotiza con FuelTrack"
+                title={
+                  isEn
+                    ? "Market Price — Digital (Papers) & Physical Market"
+                    : "Market Price — Mercado Digital (Papers) & Físico"
+                }
+                subtitle={
+                  isEn
+                    ? "Choose between Digital Market (+200 unified commodities) or Physical Oil & Gas (92 assets) powered by FuelTrack"
+                    : "Elige entre Mercado Digital (+200 commodities unificados) o Mercado Físico Oil & Gas (92 activos) y cotiza con FuelTrack"
+                }
                 onSelectForChart={handleSelectMarket}
                 onOpenInTrading={(item) => {
                   setSelectedMarket(item);
                   setActiveSection("Trading");
                 }}
               />
+            </motion.div>
+          )}
+
+          {activeSection === "Transactions" && (
+            <motion.div
+              key="section-transactions"
+              initial={{ opacity: 0, y: 8 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -6 }}
+              transition={{ duration: 0.18 }}
+            >
+              <TransactionsBillingPanel />
+            </motion.div>
+          )}
+
+          {activeSection === "P2P" && (
+            <motion.div
+              key="section-p2p"
+              initial={{ opacity: 0, y: 8 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -6 }}
+              transition={{ duration: 0.18 }}
+            >
+              <P2PVisualPanel markets={allCatalog} loading={allCatalogLoading} />
             </motion.div>
           )}
 
@@ -416,13 +486,15 @@ const DashboardHomePage: React.FC = () => {
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div>
                   <span className="text-[11px] font-extrabold uppercase tracking-wider text-red-600 dark:text-red-400">
-                    Módulo en Preparación · Próximamente
+                    {isEn ? "Module in Preparation · Coming Soon" : "Módulo en Preparación · Próximamente"}
                   </span>
                   <h2 className="text-xl font-bold mt-0.5">
-                    Terminal de Trading {selectedMarket ? `— ${selectedMarket.symbol}` : ""}
+                    {isEn ? "Trading Terminal" : "Terminal de Trading"} {selectedMarket ? `— ${selectedMarket.symbol}` : ""}
                   </h2>
                   <p className={`text-xs mt-1 ${darkMode ? "text-gray-400" : "text-[#646E82]"}`}>
-                    La ejecución de órdenes Papers y libro operativo se habilitará próximamente en esta vista.
+                    {isEn
+                      ? "Live Papers order execution and active desk order book will be enabled in this workspace soon."
+                      : "La ejecución de órdenes Papers y libro operativo se habilitará próximamente en esta vista."}
                   </p>
                 </div>
                 <button
@@ -430,7 +502,7 @@ const DashboardHomePage: React.FC = () => {
                   onClick={() => setActiveSection("Market Price")}
                   className="px-4 py-2 rounded-xl bg-[#0D1D3A] hover:bg-[#152c54] dark:bg-red-600 dark:hover:bg-red-700 text-white text-xs font-bold cursor-pointer"
                 >
-                  Volver a Market Price
+                  {isEn ? "Back to Market Price" : "Volver a Market Price"}
                 </button>
               </div>
               {selectedMarket && (
@@ -467,9 +539,13 @@ const DashboardHomePage: React.FC = () => {
             >
               <div className="flex flex-wrap items-center justify-between gap-4">
                 <div>
-                  <h2 className="text-xl font-bold">Due Diligence &amp; Identity Verification (KYC)</h2>
+                  <h2 className="text-xl font-bold">
+                    {isEn ? "Due Diligence & Identity Verification (KYC)" : "Due Diligence y Verificación de Identidad (KYC)"}
+                  </h2>
                   <p className={`text-xs mt-0.5 ${darkMode ? "text-gray-400" : "text-[#646E82]"}`}>
-                    Trámite Express cifrado con validación de identidad para habilitar órdenes físicas Oil &amp; Gas.
+                    {isEn
+                      ? "Encrypted Express identity verification required to unlock physical Oil & Gas orders."
+                      : "Trámite Express cifrado con validación de identidad para habilitar órdenes físicas Oil & Gas."}
                   </p>
                 </div>
                 <button
@@ -478,31 +554,53 @@ const DashboardHomePage: React.FC = () => {
                   className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-[#0D1321] text-xs font-extrabold cursor-pointer transition-colors"
                 >
                   <FileCheck2 className="w-4 h-4" />
-                  <span>{kycRecord?.has_submission ? "Actualizar Documentos KYC" : "Completar KYC Express"}</span>
+                  <span>
+                    {kycRecord?.has_submission
+                      ? isEn
+                        ? "Update KYC Documents"
+                        : "Actualizar Documentos KYC"
+                      : isEn
+                      ? "Complete Express KYC"
+                      : "Completar KYC Express"}
+                  </span>
                 </button>
               </div>
 
               <div className="grid grid-cols-1 md:grid-cols-3 gap-4 text-xs">
                 <div className={`p-4 rounded-xl border ${darkMode ? "bg-gray-900/50 border-gray-700" : "bg-slate-50 border-[#EAECEF]"}`}>
-                  <div className="opacity-70 uppercase font-semibold text-[10px]">Estado Actual</div>
+                  <div className="opacity-70 uppercase font-semibold text-[10px]">
+                    {isEn ? "Current Status" : "Estado Actual"}
+                  </div>
                   <div className="text-base font-bold mt-1 text-amber-500">
                     {kycRecord?.kyc_status || user?.kyc_status || "UNVERIFIED"}
                   </div>
                 </div>
                 <div className={`p-4 rounded-xl border ${darkMode ? "bg-gray-900/50 border-gray-700" : "bg-slate-50 border-[#EAECEF]"}`}>
-                  <div className="opacity-70 uppercase font-semibold text-[10px]">Documento Enviado</div>
+                  <div className="opacity-70 uppercase font-semibold text-[10px]">
+                    {isEn ? "Submitted Document" : "Documento Enviado"}
+                  </div>
                   <div className="text-sm font-bold mt-1">
                     {kycRecord?.has_submission
-                      ? `${String(kycRecord.document_type || "").toUpperCase()} (${kycRecord.front_filename || "Anverso"})`
+                      ? `${String(kycRecord.document_type || "").toUpperCase()} (${kycRecord.front_filename || (isEn ? "Front" : "Anverso")})`
+                      : isEn
+                      ? "No files uploaded"
                       : "Sin archivos enviados"}
                   </div>
                 </div>
                 <div className={`p-4 rounded-xl border ${darkMode ? "bg-gray-900/50 border-gray-700" : "bg-slate-50 border-[#EAECEF]"}`}>
-                  <div className="opacity-70 uppercase font-semibold text-[10px]">Validación Documental</div>
+                  <div className="opacity-70 uppercase font-semibold text-[10px]">
+                    {isEn ? "Document Validation" : "Validación Documental"}
+                  </div>
                   <div className="text-xs font-medium mt-1.5 flex items-center gap-1.5">
                     <CheckCircle2 className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
                     <span>
-                      {kycRecord?.front_sha256 ? "Documento cargado y validado" : "Pendiente de carga"}
+                      {kycRecord?.front_sha256
+                        ? isEn
+                          ? "Document uploaded & validated"
+                          : "Documento cargado y validado"
+                        : isEn
+                        ? "Pending upload"
+                        : "Pendiente de carga"}
                     </span>
                   </div>
                 </div>
@@ -527,6 +625,8 @@ const DashboardHomePage: React.FC = () => {
             activeSection !== "Portfolio" &&
             activeSection !== "News" &&
             activeSection !== "Market Price" &&
+            activeSection !== "Transactions" &&
+            activeSection !== "P2P" &&
             activeSection !== "Trading" &&
             activeSection !== "Due Diligence" &&
             activeSection !== "Support" && (
@@ -542,7 +642,9 @@ const DashboardHomePage: React.FC = () => {
               >
                 <h2 className="text-lg font-bold mb-1">{activeSection}</h2>
                 <p className={`text-sm ${darkMode ? "text-gray-400" : "text-[#646E82]"}`}>
-                  Módulo preparado dentro de la arquitectura HSO Trading. Selecciona Home, Dashboards, Portfolio, News, Market Price o Due Diligence.
+                  {isEn
+                    ? "Module prepared inside HSO Trading architecture. Select Home, Dashboards, Market Price, Transactions, P2P, Portfolio, News or Due Diligence."
+                    : "Módulo preparado dentro de la arquitectura HSO Trading. Selecciona Inicio, Tableros, Market Price, Transacciones, P2P, Portafolio, Noticias o Due Diligence."}
                 </p>
               </motion.div>
             )}
@@ -560,14 +662,22 @@ const DashboardHomePage: React.FC = () => {
               {overviewLoading && !overview?.benchmarks.length && (
                 <HsoLoadingOverlay
                   variant="panel"
-                  title="Sincronizando Benchmarks & Terminal FuelTrack"
-                  subtitle="Cargando precios en vivo, históricos de velas y sparklines 1M..."
-                  steps={["Feed en Vivo", "Histórico Completo", "Zoom 1M Listo"]}
+                  title={isEn ? "Syncing Benchmarks & FuelTrack Terminal" : "Sincronizando Benchmarks & Terminal FuelTrack"}
+                  subtitle={
+                    isEn
+                      ? "Loading live pricing, full historical candles & 1M sparklines..."
+                      : "Cargando precios en vivo, históricos de velas y sparklines 1M..."
+                  }
+                  steps={
+                    isEn
+                      ? ["Live Feed", "Full History", "1M Zoom Ready"]
+                      : ["Feed en Vivo", "Histórico Completo", "Zoom 1M Listo"]
+                  }
                   activeStep={1}
                 />
               )}
               <div className="w-full grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
-                {overviewLoading && !overview?.benchmarks.length
+                {overviewLoading && !topBenchmarkCards.length
                   ? [0, 1, 2, 3].map((idx) => (
                       <div
                         key={idx}
@@ -578,7 +688,7 @@ const DashboardHomePage: React.FC = () => {
                         <div className="h-full w-full rounded-xl hso-skeleton" />
                       </div>
                     ))
-                  : (overview?.benchmarks || []).slice(0, 4).map((bm, idx) => {
+                  : topBenchmarkCards.map((bm, idx) => {
                       const active = selectedMarket?.symbol === bm.symbol;
                       const chg = bm.change_pct;
                       const hasChg = chg !== null && chg !== undefined;
@@ -633,17 +743,35 @@ const DashboardHomePage: React.FC = () => {
                             </div>
                             <button
                               type="button"
+                              onMouseDown={(e) => e.stopPropagation()}
                               onClick={(e) => toggleFavorite(bm.symbol, e)}
-                              title={fav ? "Quitar de favoritos" : "Agregar a favoritos"}
-                              className="shrink-0 hover:scale-110 transition-transform cursor-pointer"
+                              aria-label={
+                                fav
+                                  ? isEn
+                                    ? "Remove from favorites"
+                                    : "Quitar de favoritos"
+                                  : isEn
+                                  ? "Add to favorites"
+                                  : "Agregar a favoritos"
+                              }
+                              title={
+                                fav
+                                  ? isEn
+                                    ? "Remove from favorites"
+                                    : "Quitar de favoritos"
+                                  : isEn
+                                  ? "Add to favorites"
+                                  : "Agregar a favoritos"
+                              }
+                              className="p-1.5 -m-1 rounded-lg shrink-0 hover:bg-amber-500/15 hover:scale-110 transition-all cursor-pointer"
                             >
                               <Star
                                 className={`w-4 h-4 ${
                                   fav
                                     ? "fill-amber-400 text-amber-500"
                                     : darkMode
-                                    ? "text-gray-600 hover:text-amber-400"
-                                    : "text-slate-300 hover:text-amber-400"
+                                    ? "text-gray-500 hover:text-amber-400"
+                                    : "text-slate-300 hover:text-amber-500"
                                 }`}
                               />
                             </button>
@@ -698,6 +826,41 @@ const DashboardHomePage: React.FC = () => {
                   <div className="flex flex-wrap items-start justify-between gap-3">
                     <div>
                       <div className="flex flex-wrap items-center gap-2">
+                        {selectedMarket && (
+                          <button
+                            type="button"
+                            onClick={(e) => toggleFavorite(selectedMarket.symbol, e)}
+                            aria-label={
+                              isFavorite(selectedMarket.symbol)
+                                ? isEn
+                                  ? "Remove from favorites"
+                                  : "Quitar de favoritos"
+                                : isEn
+                                ? "Add to favorites"
+                                : "Agregar a favoritos"
+                            }
+                            title={
+                              isFavorite(selectedMarket.symbol)
+                                ? isEn
+                                  ? "Remove from favorites"
+                                  : "Quitar de favoritos"
+                                : isEn
+                                ? "Add to favorites"
+                                : "Agregar a favoritos"
+                            }
+                            className="p-1.5 rounded-lg border border-slate-200/80 dark:border-gray-700 hover:bg-amber-500/15 hover:scale-105 transition-all cursor-pointer shrink-0"
+                          >
+                            <Star
+                              className={`w-4 h-4 ${
+                                isFavorite(selectedMarket.symbol)
+                                  ? "fill-amber-400 text-amber-500"
+                                  : darkMode
+                                  ? "text-gray-400 hover:text-amber-400"
+                                  : "text-slate-400 hover:text-amber-500"
+                              }`}
+                            />
+                          </button>
+                        )}
                         <span className="text-xs font-mono font-bold px-2 py-0.5 rounded-md bg-red-600/10 text-red-600 dark:text-red-400">
                           {selectedMarket?.symbol || "FT-*"}
                         </span>
@@ -714,7 +877,11 @@ const DashboardHomePage: React.FC = () => {
                                 : "bg-slate-100 text-slate-600"
                             }`}
                           >
-                            {selectedMarket.is_physical_eligible ? "Físico Elegible" : "Digital / Paper"}
+                            {selectedMarket.is_physical_eligible
+                              ? isEn
+                                ? "Physical Eligible"
+                                : "Físico Elegible"
+                              : "Digital / Paper"}
                           </span>
                         )}
                       </div>
@@ -727,7 +894,7 @@ const DashboardHomePage: React.FC = () => {
                           {selectedMarket?.unit || "USD/bbl"}
                         </span>
                         <span
-                          title="Variación diaria de sesión FuelTrack"
+                          title={isEn ? "FuelTrack intraday session delta" : "Variación diaria de sesión FuelTrack"}
                           className={`text-xs px-2.5 py-0.5 rounded-full font-bold tabular-nums ${
                             dailyDelta === null
                               ? "bg-slate-100 text-slate-500 dark:bg-gray-700 dark:text-gray-300"
@@ -736,7 +903,7 @@ const DashboardHomePage: React.FC = () => {
                               : "bg-red-100 text-red-700 dark:bg-red-500/15 dark:text-red-400"
                           }`}
                         >
-                          {formatChangePct(dailyDelta)} &bull; Sesión
+                          {formatChangePct(dailyDelta)} &bull; {isEn ? "Session" : "Sesión"}
                         </span>
                       </div>
                     </div>
@@ -745,7 +912,7 @@ const DashboardHomePage: React.FC = () => {
                       <button
                         type="button"
                         onClick={() => setRefreshTick((t) => t + 1)}
-                        title="Actualizar cotizaciones"
+                        title={isEn ? "Refresh prices" : "Actualizar cotizaciones"}
                         className={`p-1.5 rounded-lg border transition-colors cursor-pointer ${
                           darkMode
                             ? "border-gray-700 text-gray-300 hover:bg-gray-700"
@@ -762,7 +929,7 @@ const DashboardHomePage: React.FC = () => {
                           className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-red-600 hover:bg-red-700 text-white text-xs font-bold cursor-pointer transition-colors"
                         >
                           <Calculator className="w-3.5 h-3.5" />
-                          <span>Cotizar</span>
+                          <span>{isEn ? "Quote" : "Cotizar"}</span>
                         </button>
                       )}
                     </div>
@@ -780,7 +947,7 @@ const DashboardHomePage: React.FC = () => {
                           }`}
                         >
                           <div className={`text-[10px] font-semibold uppercase ${darkMode ? "text-gray-400" : "text-[#646E82]"}`}>
-                            Period High (1M)
+                            {isEn ? "Period High (1M)" : "Máximo Periodo (1M)"}
                           </div>
                           <div className={`text-sm font-bold tabular-nums ${darkMode ? "text-white" : "text-[#0D1D3A]"}`}>
                             {periodStats ? formatMarketPrice(periodStats.periodHigh, selectedMarket?.unit) : "—"}
@@ -792,7 +959,7 @@ const DashboardHomePage: React.FC = () => {
                           }`}
                         >
                           <div className={`text-[10px] font-semibold uppercase ${darkMode ? "text-gray-400" : "text-[#646E82]"}`}>
-                            Period Low (1M)
+                            {isEn ? "Period Low (1M)" : "Mínimo Periodo (1M)"}
                           </div>
                           <div className={`text-sm font-bold tabular-nums ${darkMode ? "text-white" : "text-[#0D1D3A]"}`}>
                             {periodStats ? formatMarketPrice(periodStats.periodLow, selectedMarket?.unit) : "—"}
@@ -804,7 +971,7 @@ const DashboardHomePage: React.FC = () => {
                           }`}
                         >
                           <div className={`text-[10px] font-semibold uppercase ${darkMode ? "text-gray-400" : "text-[#646E82]"}`}>
-                            Retorno (1M)
+                            {isEn ? "Return (1M)" : "Retorno (1M)"}
                           </div>
                           <div
                             className={`text-sm font-bold tabular-nums ${
@@ -844,14 +1011,14 @@ const DashboardHomePage: React.FC = () => {
                     >
                       <div className="flex flex-wrap items-center gap-3">
                         <span>
-                          <strong>Fuente:</strong> {selectedMarket.source}
+                          <strong>{isEn ? "Source:" : "Fuente:"}</strong> {selectedMarket.source}
                         </span>
                         <span>
-                          <strong>Categoría:</strong> {selectedMarket.category}
+                          <strong>{isEn ? "Category:" : "Categoría:"}</strong> {selectedMarket.category}
                         </span>
                         {ohlcv && ohlcv.points.length >= 2 && (
                           <span className="tabular-nums">
-                            <strong>Rango:</strong> {ohlcv.points[0].date} &rarr; {ohlcv.points[ohlcv.points.length - 1].date} ({ohlcv.points.length} pts)
+                            <strong>{isEn ? "Range:" : "Rango:"}</strong> {ohlcv.points[0].date} &rarr; {ohlcv.points[ohlcv.points.length - 1].date} ({ohlcv.points.length} pts)
                           </span>
                         )}
                         {selectedMarket.basin_hub && (
@@ -873,7 +1040,8 @@ const DashboardHomePage: React.FC = () => {
                       <div className="inline-flex items-center gap-1.5 text-[11px]">
                         <ShieldCheck className="w-3.5 h-3.5 text-emerald-500" />
                         <span>
-                          Actualizado: {new Date(selectedMarket.source_timestamp).toLocaleString()}
+                          {isEn ? "Updated:" : "Actualizado:"}{" "}
+                          {new Date(selectedMarket.source_timestamp).toLocaleString(isEn ? "en-US" : "es-ES")}
                         </span>
                       </div>
                     </div>
@@ -892,11 +1060,11 @@ const DashboardHomePage: React.FC = () => {
                         Markets
                       </h2>
                       <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-md bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 tabular-nums">
-                        {overview?.counts.filtered ?? 0} Activos
+                        {overview?.counts.filtered ?? 0} {isEn ? "Assets" : "Activos"}
                       </span>
                     </div>
 
-                    {/* Scope Switch: Físicos (Oil & Gas) vs Digital (+200 Commodities) */}
+                    {/* Scope Switch: Physical vs Digital */}
                     <div
                       className={`grid grid-cols-2 p-1 rounded-xl border ${
                         darkMode ? "bg-gray-900 border-gray-700" : "bg-slate-100 border-slate-200"
@@ -906,7 +1074,7 @@ const DashboardHomePage: React.FC = () => {
                         [
                           {
                             key: "physical" as MarketScope,
-                            label: `Físicos (${overview?.counts.physical ?? "—"})`,
+                            label: `${isEn ? "Physical" : "Físicos"} (${overview?.counts.physical ?? "—"})`,
                           },
                           {
                             key: "all" as MarketScope,
@@ -946,16 +1114,30 @@ const DashboardHomePage: React.FC = () => {
 
                     {/* Category Filter Chips */}
                     <div className="flex flex-wrap gap-1.5">
-                      {categories.slice(0, 7).map((cat) => {
+                      {categories.slice(0, 8).map((cat) => {
                         const active = selectedCategory === cat;
+                        const isFavTab = cat === "__FAVORITES__";
+                        const label = isFavTab
+                          ? `${isEn ? "Favorites" : "Favoritos"} (${homeFavCount})`
+                          : cat === "All"
+                          ? isEn
+                            ? "All"
+                            : "Todos"
+                          : cat;
                         return (
                           <button
                             key={cat}
                             type="button"
                             onClick={() => setSelectedCategory(cat)}
-                            className={`relative text-[11px] px-2.5 py-1 font-semibold rounded-md transition-colors cursor-pointer ${
+                            className={`relative text-[11px] px-2.5 py-1 font-semibold rounded-md transition-colors cursor-pointer inline-flex items-center gap-1 ${
                               active
-                                ? "text-white"
+                                ? isFavTab
+                                  ? "text-slate-950"
+                                  : "text-white"
+                                : isFavTab
+                                ? darkMode
+                                  ? "bg-amber-500/10 text-amber-300 hover:bg-amber-500/20"
+                                  : "bg-amber-50 text-amber-800 hover:bg-amber-100"
                                 : darkMode
                                 ? "bg-gray-700 text-gray-300 hover:bg-gray-600"
                                 : "bg-gray-100 text-gray-600 hover:bg-gray-200"
@@ -965,10 +1147,11 @@ const DashboardHomePage: React.FC = () => {
                               <motion.span
                                 layoutId="home-cat-pill"
                                 transition={{ type: "spring", stiffness: 420, damping: 32 }}
-                                className="absolute inset-0 rounded-md bg-red-600"
+                                className={`absolute inset-0 rounded-md ${isFavTab ? "bg-amber-500" : "bg-red-600"}`}
                               />
                             )}
-                            <span className="relative z-10">{cat}</span>
+                            {isFavTab && <Star className="w-3 h-3 fill-current relative z-10 shrink-0" />}
+                            <span className="relative z-10">{label}</span>
                           </button>
                         );
                       })}
@@ -981,7 +1164,7 @@ const DashboardHomePage: React.FC = () => {
                         type="text"
                         value={streamSearch}
                         onChange={(e) => setStreamSearch(e.target.value)}
-                        placeholder="Search markets (WTI, Brent, FT-*)..."
+                        placeholder={isEn ? "Search markets (WTI, Brent, FT-*)..." : "Buscar mercados (WTI, Brent, FT-*)..."}
                         className={`w-full pl-8 pr-3 py-2 text-xs rounded-lg border focus:outline-none focus:ring-2 focus:ring-red-500/40 ${
                           darkMode
                             ? "bg-gray-700 border-gray-600 text-gray-100 placeholder:text-gray-400"
@@ -1005,7 +1188,11 @@ const DashboardHomePage: React.FC = () => {
                       }`}
                     >
                       {sourceStatus === "SOURCE_UNAVAILABLE"
-                        ? "FuelTrack no disponible en este momento."
+                        ? isEn
+                          ? "FuelTrack feed temporarily unavailable."
+                          : "FuelTrack no disponible en este momento."
+                        : isEn
+                        ? "No matching assets for this filter."
                         : "Sin activos coincidentes para este filtro."}
                     </div>
                   ) : (
@@ -1033,6 +1220,10 @@ const DashboardHomePage: React.FC = () => {
                                 ? darkMode
                                   ? "bg-red-900/25 border-red-500/60"
                                   : "bg-red-50/70 border-red-300"
+                                : fav
+                                ? darkMode
+                                  ? "bg-amber-500/5 border-amber-500/40 hover:border-amber-400/70"
+                                  : "bg-amber-50/35 border-amber-300/80 hover:border-amber-400"
                                 : darkMode
                                 ? "bg-gray-900/40 border-gray-700/80 hover:border-gray-600"
                                 : "bg-slate-50/70 border-[#EAECEF] hover:bg-white hover:border-slate-300"
@@ -1042,17 +1233,35 @@ const DashboardHomePage: React.FC = () => {
                               <div className="flex items-center gap-1.5">
                                 <button
                                   type="button"
+                                  onMouseDown={(e) => e.stopPropagation()}
                                   onClick={(e) => toggleFavorite(item.symbol, e)}
-                                  title={fav ? "Quitar de favoritos" : "Agregar a favoritos"}
-                                  className="shrink-0 hover:scale-110 transition-transform cursor-pointer"
+                                  aria-label={
+                                    fav
+                                      ? isEn
+                                        ? "Remove from favorites"
+                                        : "Quitar de favoritos"
+                                      : isEn
+                                      ? "Add to favorites"
+                                      : "Agregar a favoritos"
+                                  }
+                                  title={
+                                    fav
+                                      ? isEn
+                                        ? "Remove from favorites"
+                                        : "Quitar de favoritos"
+                                      : isEn
+                                      ? "Add to favorites"
+                                      : "Agregar a favoritos"
+                                  }
+                                  className="p-1.5 -m-1 rounded-lg shrink-0 hover:bg-amber-500/15 hover:scale-110 transition-all cursor-pointer"
                                 >
                                   <Star
-                                    className={`w-3.5 h-3.5 ${
+                                    className={`w-4 h-4 ${
                                       fav
                                         ? "fill-amber-400 text-amber-500"
                                         : darkMode
-                                        ? "text-gray-600 hover:text-amber-400"
-                                        : "text-slate-300 hover:text-amber-400"
+                                        ? "text-gray-500 hover:text-amber-400"
+                                        : "text-slate-300 hover:text-amber-500"
                                     }`}
                                   />
                                 </button>
@@ -1060,7 +1269,15 @@ const DashboardHomePage: React.FC = () => {
                                   className={`w-1.5 h-1.5 rounded-full shrink-0 ${
                                     item.is_physical_eligible ? "bg-emerald-500" : "bg-slate-400"
                                   }`}
-                                  title={item.is_physical_eligible ? "Físico Elegible" : "Referencia"}
+                                  title={
+                                    item.is_physical_eligible
+                                      ? isEn
+                                        ? "Physical Eligible"
+                                        : "Físico Elegible"
+                                      : isEn
+                                      ? "Reference"
+                                      : "Referencia"
+                                  }
                                 />
                                 <span className="text-[11px] font-mono font-bold text-red-600 dark:text-red-400 truncate">
                                   {item.symbol}

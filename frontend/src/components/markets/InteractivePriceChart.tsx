@@ -14,6 +14,7 @@ import {
 import { Activity, BarChart2, Layers, TrendingUp } from "lucide-react";
 import { LiveCandleTick, OhlcvPoint, Sox404Reference, formatMarketPrice } from "../../services/marketApi";
 import { useTheme } from "../../context/ThemeContext";
+import { useLanguage } from "../../context/LanguageContext";
 
 export type ChartViewMode = "candles" | "line";
 export type ChartZoomWindow = "1W" | "1M" | "3M" | "6M" | "1Y" | "ALL";
@@ -112,12 +113,17 @@ const InteractivePriceChart: React.FC<InteractivePriceChartProps> = ({
   heightClassName = "h-[46vh] min-h-[300px] max-h-[520px]",
   unit = "USD/bbl",
   accentPositive = true,
-  emptyLabel = "Sin historial disponible en FuelTrack para este activo",
+  emptyLabel,
   sox404 = null,
   liveTick = null,
   defaultViewMode = "candles",
 }) => {
   const { darkMode } = useTheme();
+  const { lang } = useLanguage();
+  const isEn = lang === "en";
+  const resolvedEmptyLabel =
+    emptyLabel ||
+    (isEn ? "No history available on FuelTrack for this asset" : "Sin historial disponible en FuelTrack para este activo");
   const containerRef = useRef<HTMLDivElement | null>(null);
   const chartRef = useRef<IChartApi | null>(null);
   const mainSeriesRef = useRef<ISeriesApi<"Candlestick"> | ISeriesApi<"Area"> | null>(null);
@@ -379,7 +385,7 @@ const InteractivePriceChart: React.FC<InteractivePriceChartProps> = ({
               }`}
             >
               <BarChart2 className="w-3.5 h-3.5" />
-              <span>Velas</span>
+              <span>{isEn ? "Candles" : "Velas"}</span>
             </button>
             <button
               type="button"
@@ -393,7 +399,7 @@ const InteractivePriceChart: React.FC<InteractivePriceChartProps> = ({
               }`}
             >
               <TrendingUp className="w-3.5 h-3.5" />
-              <span>Línea</span>
+              <span>{isEn ? "Line" : "Línea"}</span>
             </button>
           </div>
 
@@ -411,7 +417,7 @@ const InteractivePriceChart: React.FC<InteractivePriceChartProps> = ({
                   ? "bg-gray-900 border-gray-700 text-gray-400"
                   : "bg-white border-slate-200 text-slate-500"
               }`}
-              title="EMA 9 (Ámbar) & EMA 21 (Cian)"
+              title={isEn ? "EMA 9 (Amber) & EMA 21 (Cyan)" : "EMA 9 (Ámbar) & EMA 21 (Cian)"}
             >
               <Activity className="w-3 h-3" />
               <span>EMA</span>
@@ -428,7 +434,7 @@ const InteractivePriceChart: React.FC<InteractivePriceChartProps> = ({
                   ? "bg-gray-900 border-gray-700 text-gray-400"
                   : "bg-white border-slate-200 text-slate-500"
               }`}
-              title="Media Móvil Simple 20 períodos"
+              title={isEn ? "Simple Moving Average 20 periods" : "Media Móvil Simple 20 períodos"}
             >
               <Layers className="w-3 h-3" />
               <span>SMA</span>
@@ -470,7 +476,7 @@ const InteractivePriceChart: React.FC<InteractivePriceChartProps> = ({
           >
             <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
             <span>
-              Histórico Completo ({timeframe}) &bull; Zoom {visibleWindow}
+              {isEn ? "Full History" : "Histórico Completo"} ({timeframe}) &bull; Zoom {visibleWindow}
             </span>
           </span>
         </div>
@@ -508,7 +514,7 @@ const InteractivePriceChart: React.FC<InteractivePriceChartProps> = ({
           style={height ? { height } : undefined}
         >
           <Activity className="w-5 h-5 opacity-60" />
-          <span className="text-xs font-medium">{emptyLabel}</span>
+          <span className="text-xs font-medium">{resolvedEmptyLabel}</span>
         </div>
       ) : (
         <div

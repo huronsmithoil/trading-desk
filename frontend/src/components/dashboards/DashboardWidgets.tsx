@@ -20,6 +20,7 @@ import { MarketItem, formatChangePct, formatMarketPrice } from "../../services/m
 import PriceSparkline from "../markets/PriceSparkline";
 import { useTheme } from "../../context/ThemeContext";
 import { useAuth } from "../../context/AuthContext";
+import { useLanguage } from "../../context/LanguageContext";
 import { useMarketFavorites } from "../../hooks/useMarketFavorites";
 import { usePapersRegistry } from "../../hooks/usePapersRegistry";
 
@@ -40,6 +41,8 @@ export const PapersAllocationWidget: React.FC<DashboardWidgetSharedProps> = ({
   onNavigateSection,
 }) => {
   const { darkMode } = useTheme();
+  const { lang } = useLanguage();
+  const isEn = lang === "en";
   const { papers } = usePapersRegistry();
   const [hoveredIdx, setHoveredIdx] = useState<number | null>(null);
 
@@ -101,7 +104,7 @@ export const PapersAllocationWidget: React.FC<DashboardWidgetSharedProps> = ({
         <div>
           <div className="flex flex-wrap items-center gap-2">
             <h3 className={`text-sm font-bold tracking-wider uppercase ${darkMode ? "text-gray-200" : "text-[#0D1D3A]"}`}>
-              Papers Allocation
+              {isEn ? "Papers Allocation" : "Distribución Papers"}
             </h3>
             <button
               type="button"
@@ -115,7 +118,7 @@ export const PapersAllocationWidget: React.FC<DashboardWidgetSharedProps> = ({
                   : "bg-slate-100 text-slate-600 hover:bg-slate-200"
               }`}
             >
-              Go to Portfolio →
+              {isEn ? "Go to Portfolio →" : "Ir al Portafolio →"}
             </button>
           </div>
           <div className="mt-2 flex items-baseline gap-2.5">
@@ -128,7 +131,11 @@ export const PapersAllocationWidget: React.FC<DashboardWidgetSharedProps> = ({
               }`}
             >
               <TrendingUp className="w-3.5 h-3.5" />
-              {papers.length > 0 ? `${papers.length} Active` : "Sin registros"}
+              {papers.length > 0
+                ? `${papers.length} ${isEn ? "Active" : "Activos"}`
+                : isEn
+                ? "No records"
+                : "Sin registros"}
             </span>
           </div>
         </div>
@@ -235,10 +242,12 @@ export const PapersAllocationWidget: React.FC<DashboardWidgetSharedProps> = ({
             <FileSpreadsheet className={`w-6 h-6 absolute ${darkMode ? "text-gray-500" : "text-slate-400"}`} />
           </div>
           <p className={`text-sm font-bold ${darkMode ? "text-gray-200" : "text-[#0D1D3A]"}`}>
-            Sin registro de Papers activos
+            {isEn ? "No active Papers positions" : "Sin registro de Papers activos"}
           </p>
           <p className={`text-xs max-w-md mt-1 leading-relaxed ${darkMode ? "text-gray-400" : "text-[#646E82]"}`}>
-            Los contratos Papers vinculados a tu cuenta se sincronizan aquí automáticamente valorados al precio vivo de FuelTrack.
+            {isEn
+              ? "Paper contracts linked to your account automatically synchronize here valued at live FuelTrack prices."
+              : "Los contratos Papers vinculados a tu cuenta se sincronizan aquí automáticamente valorados al precio vivo de FuelTrack."}
           </p>
         </div>
       )}
@@ -256,7 +265,9 @@ export const CommoditiesMarketsWidget: React.FC<DashboardWidgetSharedProps> = ({
   onNavigateSection,
 }) => {
   const { darkMode } = useTheme();
-  const { isFavorite, toggleFavorite } = useMarketFavorites();
+  const { lang } = useLanguage();
+  const isEn = lang === "en";
+  const { isFavorite, toggleFavorite, sortByFavorites } = useMarketFavorites();
   const [scopeTab, setScopeTab] = useState<"physical" | "all">("physical");
   const [catFilter, setCatFilter] = useState("All");
 
@@ -265,15 +276,25 @@ export const CommoditiesMarketsWidget: React.FC<DashboardWidgetSharedProps> = ({
     [markets, scopeTab]
   );
 
+  const favCount = useMemo(
+    () => scopedItems.filter((m) => isFavorite(m.symbol)).length,
+    [scopedItems, isFavorite]
+  );
+
   const categories = useMemo(() => {
     const cats = Array.from(new Set(scopedItems.map((m) => m.category).filter(Boolean))).sort();
-    return ["All", ...cats.slice(0, 6)];
+    return ["All", "__FAVORITES__", ...cats.slice(0, 6)];
   }, [scopedItems]);
 
   const filtered = useMemo(() => {
-    const base = catFilter === "All" ? scopedItems : scopedItems.filter((m) => m.category === catFilter);
-    return base.slice(0, 14);
-  }, [scopedItems, catFilter]);
+    const base =
+      catFilter === "__FAVORITES__"
+        ? scopedItems.filter((m) => isFavorite(m.symbol))
+        : catFilter === "All"
+        ? scopedItems
+        : scopedItems.filter((m) => m.category === catFilter);
+    return sortByFavorites(base).slice(0, 14);
+  }, [scopedItems, catFilter, isFavorite, sortByFavorites]);
 
   return (
     <div
@@ -289,10 +310,10 @@ export const CommoditiesMarketsWidget: React.FC<DashboardWidgetSharedProps> = ({
       >
         <div className="flex items-center gap-2 min-w-0">
           <h3 className={`text-sm font-bold tracking-wider uppercase truncate group-hover:text-red-600 transition-colors ${darkMode ? "text-gray-200" : "text-[#0D1D3A]"}`}>
-            Commodities Markets
+            {isEn ? "Commodities Markets" : "Mercados de Commodities"}
           </h3>
           <span className={`text-[10px] px-2 py-0.5 rounded-full font-medium shrink-0 ${darkMode ? "bg-gray-700 text-gray-300" : "bg-slate-100 text-[#646E82]"}`}>
-            Go to Markets &rarr;
+            {isEn ? "Go to Markets" : "Ir a Markets"} &rarr;
           </span>
         </div>
         <div className={`p-2 rounded-lg shrink-0 ${darkMode ? "bg-gray-700 text-red-400" : "bg-red-50 text-red-600"}`}>
@@ -300,13 +321,13 @@ export const CommoditiesMarketsWidget: React.FC<DashboardWidgetSharedProps> = ({
         </div>
       </div>
 
-      {/* Scope Bar (FÍSICOS | TODOS) + Category Pills */}
+      {/* Scope Bar + Category Pills */}
       <div className="shrink-0 mb-4 space-y-2.5">
         <div className={`flex items-center gap-2 border-b pb-1.5 ${darkMode ? "border-gray-700" : "border-gray-100"}`}>
           {(
             [
-              { key: "physical" as const, label: "FÍSICOS OIL & GAS" },
-              { key: "all" as const, label: "TODOS" },
+              { key: "physical" as const, label: isEn ? "PHYSICAL OIL & GAS" : "FÍSICOS OIL & GAS" },
+              { key: "all" as const, label: isEn ? "ALL" : "TODOS" },
             ]
           ).map((tab) => (
             <button
@@ -333,25 +354,42 @@ export const CommoditiesMarketsWidget: React.FC<DashboardWidgetSharedProps> = ({
         </div>
 
         <div className="flex flex-wrap gap-1.5">
-          {categories.map((c) => (
-            <button
-              key={c}
-              type="button"
-              onClick={(e) => {
-                e.stopPropagation();
-                setCatFilter(c);
-              }}
-              className={`text-[10px] px-2.5 py-1 font-semibold rounded-full transition-colors cursor-pointer ${
-                catFilter === c
-                  ? "bg-red-600 text-white shadow-xs"
-                  : darkMode
-                  ? "bg-gray-700 text-gray-300 hover:bg-gray-600"
-                  : "bg-slate-100 text-[#646E82] hover:bg-slate-200"
-              }`}
-            >
-              {c}
-            </button>
-          ))}
+          {categories.map((c) => {
+            const isFavTab = c === "__FAVORITES__";
+            const label = isFavTab
+              ? `${isEn ? "Favorites" : "Favoritos"} (${favCount})`
+              : c === "All"
+              ? isEn
+                ? "All"
+                : "Todos"
+              : c;
+            return (
+              <button
+                key={c}
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setCatFilter(c);
+                }}
+                className={`text-[10px] px-2.5 py-1 font-semibold rounded-full transition-colors cursor-pointer inline-flex items-center gap-1 ${
+                  catFilter === c
+                    ? isFavTab
+                      ? "bg-amber-500 text-slate-950 shadow-xs"
+                      : "bg-red-600 text-white shadow-xs"
+                    : isFavTab
+                    ? darkMode
+                      ? "bg-amber-500/10 border border-amber-500/35 text-amber-300 hover:bg-amber-500/20"
+                      : "bg-amber-50 border border-amber-200 text-amber-800 hover:bg-amber-100"
+                    : darkMode
+                    ? "bg-gray-700 text-gray-300 hover:bg-gray-600"
+                    : "bg-slate-100 text-[#646E82] hover:bg-slate-200"
+                }`}
+              >
+                {isFavTab && <Star className="w-3 h-3 fill-current shrink-0" />}
+                <span>{label}</span>
+              </button>
+            );
+          })}
         </div>
       </div>
 
@@ -369,20 +407,34 @@ export const CommoditiesMarketsWidget: React.FC<DashboardWidgetSharedProps> = ({
                 key={item.symbol}
                 onClick={() => onSelectMarket(item)}
                 className={`flex items-center justify-between gap-2.5 p-2.5 rounded-xl border transition-colors cursor-pointer ${
-                  darkMode
+                  fav
+                    ? darkMode
+                      ? "border-amber-500/40 bg-amber-500/5 hover:border-amber-400/70"
+                      : "border-amber-300/80 bg-amber-50/35 hover:border-amber-400"
+                    : darkMode
                     ? "border-gray-700/70 bg-gray-900/35 hover:bg-gray-700/50"
                     : "border-[#EAECEF]/80 bg-slate-50/60 hover:bg-white hover:border-red-200"
                 }`}
               >
-                <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                <div className="flex items-center gap-2 min-w-0 flex-1">
                   <button
                     type="button"
+                    onMouseDown={(e) => e.stopPropagation()}
                     onClick={(e) => toggleFavorite(item.symbol, e)}
-                    className="shrink-0 hover:scale-110 transition-transform cursor-pointer"
+                    aria-label={
+                      fav
+                        ? isEn
+                          ? "Remove from favorites"
+                          : "Quitar de favoritos"
+                        : isEn
+                        ? "Add to favorites"
+                        : "Agregar a favoritos"
+                    }
+                    className="p-1.5 -m-1 rounded-lg shrink-0 hover:bg-amber-500/15 hover:scale-110 transition-all cursor-pointer"
                   >
                     <Star
-                      className={`w-3.5 h-3.5 ${
-                        fav ? "fill-amber-400 text-amber-500" : darkMode ? "text-gray-600" : "text-slate-300"
+                      className={`w-4 h-4 ${
+                        fav ? "fill-amber-400 text-amber-500" : darkMode ? "text-gray-500 hover:text-amber-400" : "text-slate-300 hover:text-amber-500"
                       }`}
                     />
                   </button>
@@ -416,7 +468,7 @@ export const CommoditiesMarketsWidget: React.FC<DashboardWidgetSharedProps> = ({
           })
         ) : (
           <div className="flex-1 flex items-center justify-center text-xs text-[#646E82] dark:text-gray-400 py-8">
-            Sin datos disponibles.
+            {isEn ? "No data available." : "Sin datos disponibles."}
           </div>
         )}
       </div>
@@ -429,11 +481,16 @@ export const CommoditiesMarketsWidget: React.FC<DashboardWidgetSharedProps> = ({
 /* -------------------------------------------------------------------------- */
 export const BankingWidget: React.FC<DashboardWidgetSharedProps> = () => {
   const { darkMode } = useTheme();
+  const { lang } = useLanguage();
+  const isEn = lang === "en";
 
   const notifyBaasPending = (action: string) => {
-    toast(`${action}: Módulo BaaS Banking pendiente de enlace en la siguiente etapa.`, {
-      icon: "🏦",
-    });
+    toast(
+      isEn
+        ? `${action}: BaaS Banking module scheduled for the upcoming phase.`
+        : `${action}: Módulo BaaS Banking pendiente de enlace en la siguiente etapa.`,
+      { icon: "🏦" }
+    );
   };
 
   return (
@@ -447,10 +504,10 @@ export const BankingWidget: React.FC<DashboardWidgetSharedProps> = () => {
       <div className="flex justify-between items-center mb-4">
         <div className="flex items-center gap-2">
           <h3 className={`text-sm font-bold tracking-wider uppercase ${darkMode ? "text-gray-200" : "text-[#0D1D3A]"}`}>
-            Banking
+            {isEn ? "Banking" : "Banca"}
           </h3>
           <span className={`text-[10px] px-2 py-0.5 rounded-full font-medium ${darkMode ? "bg-gray-700 text-gray-300" : "bg-slate-100 text-[#646E82]"}`}>
-            BaaS &bull; Próximamente
+            BaaS &bull; {isEn ? "Coming Soon" : "Próximamente"}
           </span>
         </div>
         <button
@@ -459,7 +516,7 @@ export const BankingWidget: React.FC<DashboardWidgetSharedProps> = () => {
           className={`p-1.5 rounded-lg transition-colors cursor-pointer ${
             darkMode ? "hover:bg-white/10 text-gray-400" : "hover:bg-slate-100 text-slate-500"
           }`}
-          aria-label="Banking options"
+          aria-label={isEn ? "Banking options" : "Opciones bancarias"}
         >
           <MoreHorizontal className="w-4 h-4" />
         </button>
@@ -471,34 +528,36 @@ export const BankingWidget: React.FC<DashboardWidgetSharedProps> = () => {
         <div className="absolute -bottom-10 -left-10 w-32 h-32 bg-white/10 rounded-full blur-2xl pointer-events-none" />
 
         <div className="relative z-10 flex justify-between items-start mb-4">
-          <div className="text-xs font-semibold opacity-85 tracking-wider">TOTAL BALANCE</div>
+          <div className="text-xs font-semibold opacity-85 tracking-wider">
+            {isEn ? "TOTAL BALANCE" : "BALANCE TOTAL"}
+          </div>
           <CreditCard className="w-5 h-5 opacity-85" />
         </div>
 
         <div className="relative z-10 text-3xl font-bold tracking-tight tabular-nums mb-1">$0.00</div>
         <div className="relative z-10 text-xs font-medium opacity-85">
-          Cuenta BaaS pendiente de vinculación
+          {isEn ? "BaaS account pending connection" : "Cuenta BaaS pendiente de vinculación"}
         </div>
       </div>
 
       <div className="grid grid-cols-2 gap-3 mt-auto">
         <button
           type="button"
-          onClick={() => notifyBaasPending("Deposit")}
+          onClick={() => notifyBaasPending(isEn ? "Deposit" : "Depósito")}
           className="flex items-center justify-center gap-2 py-2.5 rounded-xl font-semibold text-xs sm:text-sm transition-transform active:scale-95 bg-[#0D1D3A] hover:bg-[#172e58] text-white cursor-pointer"
         >
           <ArrowDownLeft className="w-4 h-4" />
-          <span>Deposit</span>
+          <span>{isEn ? "Deposit" : "Depositar"}</span>
         </button>
         <button
           type="button"
-          onClick={() => notifyBaasPending("Send")}
+          onClick={() => notifyBaasPending(isEn ? "Send" : "Enviar")}
           className={`flex items-center justify-center gap-2 py-2.5 rounded-xl font-semibold text-xs sm:text-sm transition-transform active:scale-95 cursor-pointer ${
             darkMode ? "bg-white/10 hover:bg-white/20 text-white" : "bg-red-50 hover:bg-red-100 text-red-700"
           }`}
         >
           <ArrowUpRight className="w-4 h-4" />
-          <span>Send</span>
+          <span>{isEn ? "Send" : "Enviar"}</span>
         </button>
       </div>
     </div>
@@ -512,6 +571,8 @@ export const ComplianceStatusWidget: React.FC<DashboardWidgetSharedProps> = ({
   onNavigateSection,
 }) => {
   const { darkMode } = useTheme();
+  const { lang } = useLanguage();
+  const isEn = lang === "en";
   const { user } = useAuth();
   const status = (user?.kyc_status || "UNVERIFIED").toUpperCase();
 
@@ -520,25 +581,25 @@ export const ComplianceStatusWidget: React.FC<DashboardWidgetSharedProps> = ({
       return {
         progress: 100,
         color: "#10B981",
-        label: "Verified",
-        subtitle: "KYC and AML checks completed.",
+        label: isEn ? "Verified" : "Verificado",
+        subtitle: isEn ? "KYC and AML checks completed." : "Controles KYC y AML completados.",
       };
     }
-    if (status === "PENDING" || status === "IN_REVIEW") {
+    if (status === "PENDING" || status === "IN_REVIEW" || status === "PENDING_REVIEW") {
       return {
         progress: 50,
         color: "#F59E0B",
-        label: "In Review",
-        subtitle: "Documentación KYC corporativa en revisión.",
+        label: isEn ? "In Review" : "En Revisión",
+        subtitle: isEn ? "Corporate KYC dossier under review." : "Documentación KYC corporativa en revisión.",
       };
     }
     return {
       progress: 25,
       color: "#F59E0B",
-      label: "Pending KYC",
-      subtitle: "Completa tu verificación KYC para operar.",
+      label: isEn ? "Pending KYC" : "KYC Pendiente",
+      subtitle: isEn ? "Complete KYC verification to operate." : "Completa tu verificación KYC para operar.",
     };
-  }, [status]);
+  }, [status, isEn]);
 
   const radius = 40;
   const circumference = 2 * Math.PI * radius;
@@ -558,7 +619,7 @@ export const ComplianceStatusWidget: React.FC<DashboardWidgetSharedProps> = ({
       >
         <div className="flex items-center gap-2 min-w-0">
           <h3 className={`text-sm font-bold tracking-wider uppercase truncate group-hover:text-red-600 transition-colors ${darkMode ? "text-gray-200" : "text-[#0D1D3A]"}`}>
-            Compliance Status
+            {isEn ? "Compliance Status" : "Estado de Cumplimiento"}
           </h3>
           <span className={`text-[10px] px-2 py-0.5 rounded-full font-medium shrink-0 ${darkMode ? "bg-gray-700 text-gray-300" : "bg-slate-100 text-[#646E82]"}`}>
             Due Diligence &rarr;
@@ -621,6 +682,8 @@ export const ActiveOperationsWidget: React.FC<DashboardWidgetSharedProps> = ({
   onNavigateSection,
 }) => {
   const { darkMode } = useTheme();
+  const { lang } = useLanguage();
+  const isEn = lang === "en";
   const { papers } = usePapersRegistry();
   const [activeTab, setActiveTab] = useState<"papers" | "p2p">("papers");
 
@@ -638,10 +701,10 @@ export const ActiveOperationsWidget: React.FC<DashboardWidgetSharedProps> = ({
       >
         <div className="flex items-center gap-2 min-w-0">
           <h3 className={`text-sm font-bold tracking-wider uppercase truncate group-hover:text-red-600 transition-colors ${darkMode ? "text-gray-200" : "text-[#0D1D3A]"}`}>
-            Active Papers &amp; P2P
+            {isEn ? "Active Papers & P2P" : "Papers y P2P Activos"}
           </h3>
           <span className={`text-[10px] px-2 py-0.5 rounded-full font-medium shrink-0 ${darkMode ? "bg-gray-700 text-gray-300" : "bg-slate-100 text-[#646E82]"}`}>
-            Go to Portfolio &rarr;
+            {isEn ? "Go to Portfolio" : "Ir al Portafolio"} &rarr;
           </span>
         </div>
         <div className={`p-2 rounded-lg shrink-0 ${darkMode ? "bg-gray-700 text-red-400" : "bg-red-50 text-red-600"}`}>
@@ -654,8 +717,8 @@ export const ActiveOperationsWidget: React.FC<DashboardWidgetSharedProps> = ({
         <div className="flex gap-1.5">
           {(
             [
-              { id: "papers" as const, label: `Active Papers (${papers.length})` },
-              { id: "p2p" as const, label: "Active P2P (0)" },
+              { id: "papers" as const, label: isEn ? `Active Papers (${papers.length})` : `Papers Activos (${papers.length})` },
+              { id: "p2p" as const, label: isEn ? "Active P2P (0)" : "P2P Activos (0)" },
             ]
           ).map((tab) => (
             <button
@@ -739,7 +802,7 @@ export const ActiveOperationsWidget: React.FC<DashboardWidgetSharedProps> = ({
             <div className="flex-1 flex flex-col items-center justify-center py-8 text-center">
               <Clock className="w-6 h-6 mb-2 text-slate-400 opacity-60" />
               <p className={`text-xs font-semibold ${darkMode ? "text-gray-300" : "text-[#0D1D3A]"}`}>
-                No active papers currently.
+                {isEn ? "No active papers currently." : "Sin operaciones Papers activas."}
               </p>
             </div>
           )
@@ -747,7 +810,7 @@ export const ActiveOperationsWidget: React.FC<DashboardWidgetSharedProps> = ({
           <div className="flex-1 flex flex-col items-center justify-center py-8 text-center">
             <Clock className="w-6 h-6 mb-2 text-slate-400 opacity-60" />
             <p className={`text-xs font-semibold ${darkMode ? "text-gray-300" : "text-[#0D1D3A]"}`}>
-              No active P2P orders currently.
+              {isEn ? "No active P2P orders currently." : "Sin órdenes P2P activas."}
             </p>
           </div>
         )}

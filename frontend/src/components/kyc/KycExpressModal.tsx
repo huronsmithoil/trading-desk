@@ -14,6 +14,7 @@ import {
 import toast from "react-hot-toast";
 import { extractApiError } from "../../services/httpClient";
 import { submitKycExpress } from "../../services/marketApi";
+import { useLanguage } from "../../context/LanguageContext";
 
 type DocumentKind = "dni" | "passport" | "license";
 
@@ -34,26 +35,28 @@ interface KycExpressModalProps {
 
 const DOC_OPTIONS: Array<{
   id: DocumentKind;
-  title: string;
-  subtitle: string;
+  titleEs: string;
+  titleEn: string;
+  subtitleEs: string;
+  subtitleEn: string;
   sides: 1 | 2;
 }> = [
-  { id: "dni", title: "Cédula / DNI", subtitle: "2 Imágenes (Ambas Caras)", sides: 2 },
-  { id: "passport", title: "Pasaporte", subtitle: "1 Imagen (Página Principal)", sides: 1 },
-  { id: "license", title: "Licencia", subtitle: "2 Imágenes (Ambas Caras)", sides: 2 },
+  { id: "dni", titleEs: "Cédula / DNI", titleEn: "National ID / DNI", subtitleEs: "2 Imágenes (Ambas Caras)", subtitleEn: "2 Images (Both Sides)", sides: 2 },
+  { id: "passport", titleEs: "Pasaporte", titleEn: "Passport", subtitleEs: "1 Imagen (Página Principal)", subtitleEn: "1 Image (Main Page)", sides: 1 },
+  { id: "license", titleEs: "Licencia", titleEn: "Driver License", subtitleEs: "2 Imágenes (Ambas Caras)", subtitleEn: "2 Images (Both Sides)", sides: 2 },
 ];
 
 const MAX_FILE_BYTES = 5 * 1024 * 1024;
 const ALLOWED_MIME = new Set(["image/jpeg", "image/png", "image/webp", "application/pdf"]);
 
-function readFileAsBase64(file: File): Promise<UploadedDoc> {
+function readFileAsBase64(file: File, isEn: boolean): Promise<UploadedDoc> {
   return new Promise((resolve, reject) => {
     if (!ALLOWED_MIME.has(file.type)) {
-      reject(new Error("Formato inválido. Usa JPG, PNG, WEBP o PDF."));
+      reject(new Error(isEn ? "Invalid format. Use JPG, PNG, WEBP, or PDF." : "Formato inválido. Usa JPG, PNG, WEBP o PDF."));
       return;
     }
     if (file.size > MAX_FILE_BYTES) {
-      reject(new Error("El archivo excede el máximo permitido de 5 MB."));
+      reject(new Error(isEn ? "File exceeds the 5 MB limit." : "El archivo excede el máximo permitido de 5 MB."));
       return;
     }
     const reader = new FileReader();
@@ -66,7 +69,7 @@ function readFileAsBase64(file: File): Promise<UploadedDoc> {
         base64: dataUrl,
       });
     };
-    reader.onerror = () => reject(new Error("No se pudo leer el archivo seleccionado."));
+    reader.onerror = () => reject(new Error(isEn ? "Could not read the selected file." : "No se pudo leer el archivo seleccionado."));
     reader.readAsDataURL(file);
   });
 }
@@ -78,6 +81,8 @@ const KycExpressModal: React.FC<KycExpressModalProps> = ({
   currentStatus = "UNVERIFIED",
   onSubmitted,
 }) => {
+  const { lang } = useLanguage();
+  const isEn = lang === "en";
   const [docType, setDocType] = useState<DocumentKind>("dni");
   const [frontDoc, setFrontDoc] = useState<UploadedDoc | null>(null);
   const [backDoc, setBackDoc] = useState<UploadedDoc | null>(null);
@@ -107,11 +112,11 @@ const KycExpressModal: React.FC<KycExpressModalProps> = ({
     if (!file) return;
     setErrorMsg(null);
     try {
-      const parsed = await readFileAsBase64(file);
+      const parsed = await readFileAsBase64(file, isEn);
       if (side === "front") setFrontDoc(parsed);
       else setBackDoc(parsed);
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : "Error cargando el documento.");
+      setErrorMsg(err instanceof Error ? err.message : isEn ? "Error loading document." : "Error cargando el documento.");
     }
   };
 
@@ -120,8 +125,12 @@ const KycExpressModal: React.FC<KycExpressModalProps> = ({
     if (!frontDoc || (needsTwoSides && !backDoc)) {
       setErrorMsg(
         needsTwoSides
-          ? "Adjunta ambas caras (Anverso y Reverso) para continuar."
-          : "Adjunta la imagen de tu Pasaporte para continuar."
+          ? isEn
+            ? "Attach both sides (Front and Back) to continue."
+            : "Adjunta ambas caras (Anverso y Reverso) para continuar."
+          : isEn
+            ? "Attach your Passport image to continue."
+            : "Adjunta la imagen de tu Pasaporte para continuar."
       );
       return;
     }
@@ -138,11 +147,11 @@ const KycExpressModal: React.FC<KycExpressModalProps> = ({
         back_filename: needsTwoSides ? backDoc?.filename : undefined,
         back_image_base64: needsTwoSides ? backDoc?.base64 : undefined,
       });
-      toast.success("Expediente KYC enviado para verificación.");
+      toast.success(isEn ? "KYC dossier submitted for verification." : "Expediente KYC enviado para verificación.");
       if (onSubmitted) onSubmitted(res.kyc_status);
       onClose();
     } catch (err) {
-      setErrorMsg(extractApiError(err, "No se pudo enviar la verificación KYC."));
+      setErrorMsg(extractApiError(err, isEn ? "Could not submit KYC verification." : "No se pudo enviar la verificación KYC."));
     } finally {
       setSubmitting(false);
     }
@@ -179,15 +188,18 @@ const KycExpressModal: React.FC<KycExpressModalProps> = ({
                 <div>
                   <div className="flex flex-wrap items-center gap-2.5">
                     <h3 className="text-base sm:text-lg font-bold tracking-tight text-white">
-                      Verificación de Identidad (KYC)
+                      {isEn ? "Identity Verification (KYC)" : "Verificación de Identidad (KYC)"}
                     </h3>
                     <span className="text-[10px] font-extrabold tracking-wider uppercase px-2.5 py-0.5 rounded-full bg-amber-500/15 text-amber-300 border border-amber-500/35">
-                      Trámite Express
+                      {isEn ? "Express Process" : "Trámite Express"}
                     </span>
                   </div>
                   <p className="text-xs text-slate-400 mt-0.5">
-                    Sube las fotos de tu documento (anverso y reverso) para habilitar operaciones en{" "}
-                    <span className="text-slate-200 font-semibold">HSO Trading</span> &bull; Estado:{" "}
+                    {isEn
+                      ? "Upload photos of your document (front and back) to enable operations on "
+                      : "Sube las fotos de tu documento (anverso y reverso) para habilitar operaciones en "}
+                    <span className="text-slate-200 font-semibold">HSO Trading</span> &bull;{" "}
+                    {isEn ? "Status:" : "Estado:"}{" "}
                     <span className="text-amber-300 font-semibold">{currentStatus}</span>
                   </p>
                 </div>
@@ -198,7 +210,7 @@ const KycExpressModal: React.FC<KycExpressModalProps> = ({
                 disabled={submitting}
                 onClick={onClose}
                 className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-white/10 transition-colors cursor-pointer"
-                aria-label="Cerrar modal KYC"
+                aria-label={isEn ? "Close KYC modal" : "Cerrar modal KYC"}
               >
                 <X className="w-4 h-4" />
               </button>
@@ -216,7 +228,7 @@ const KycExpressModal: React.FC<KycExpressModalProps> = ({
               {/* Step 1: Document Type */}
               <div>
                 <div className="text-[11px] font-bold tracking-wider uppercase text-slate-300 mb-2.5">
-                  1. Selecciona el tipo de documento
+                  {isEn ? "1. Select document type" : "1. Selecciona el tipo de documento"}
                 </div>
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
                   {DOC_OPTIONS.map((opt) => {
@@ -237,9 +249,11 @@ const KycExpressModal: React.FC<KycExpressModalProps> = ({
                         }`}
                       >
                         <div className={`text-xs font-bold ${selected ? "text-amber-300" : "text-slate-100"}`}>
-                          {opt.title}
+                          {isEn ? opt.titleEn : opt.titleEs}
                         </div>
-                        <div className="text-[11px] text-slate-400 mt-0.5">{opt.subtitle}</div>
+                        <div className="text-[11px] text-slate-400 mt-0.5">
+                          {isEn ? opt.subtitleEn : opt.subtitleEs}
+                        </div>
                       </button>
                     );
                   })}
@@ -250,10 +264,23 @@ const KycExpressModal: React.FC<KycExpressModalProps> = ({
               <div>
                 <div className="flex items-center justify-between mb-2.5">
                   <span className="text-[11px] font-bold tracking-wider uppercase text-slate-300">
-                    2. {needsTwoSides ? "Adjunta ambas imágenes del documento" : "Adjunta imagen del pasaporte"}
+                    2.{" "}
+                    {needsTwoSides
+                      ? isEn
+                        ? "Attach both sides of the document"
+                        : "Adjunta ambas imágenes del documento"
+                      : isEn
+                        ? "Attach passport image"
+                        : "Adjunta imagen del pasaporte"}
                   </span>
                   <span className="text-[11px] font-bold text-amber-400">
-                    {needsTwoSides ? "2 Fotos Requeridas" : "1 Foto Requerida"}
+                    {needsTwoSides
+                      ? isEn
+                        ? "2 Photos Required"
+                        : "2 Fotos Requeridas"
+                      : isEn
+                        ? "1 Photo Required"
+                        : "1 Foto Requerida"}
                   </span>
                 </div>
 
@@ -262,10 +289,16 @@ const KycExpressModal: React.FC<KycExpressModalProps> = ({
                   <div>
                     <div className="flex items-center justify-between text-[11px] mb-1.5">
                       <span className="text-slate-300 font-medium">
-                        {needsTwoSides ? "Cara 1: Anverso (Frente)" : "Página Principal"}
+                        {needsTwoSides
+                          ? isEn
+                            ? "Side 1: Front"
+                            : "Cara 1: Anverso (Frente)"
+                          : isEn
+                            ? "Main Page"
+                            : "Página Principal"}
                       </span>
                       {frontDoc && (
-                        <span className="text-emerald-400 font-bold">&#10003; Listo</span>
+                        <span className="text-emerald-400 font-bold">&#10003; {isEn ? "Ready" : "Listo"}</span>
                       )}
                     </div>
                     <input
@@ -294,7 +327,7 @@ const KycExpressModal: React.FC<KycExpressModalProps> = ({
                             {frontDoc.previewUrl ? (
                               <img
                                 src={frontDoc.previewUrl}
-                                alt="Anverso"
+                                alt={isEn ? "Front" : "Anverso"}
                                 className="w-14 h-14 rounded-lg object-cover border border-emerald-500/40 shrink-0"
                               />
                             ) : (
@@ -307,7 +340,7 @@ const KycExpressModal: React.FC<KycExpressModalProps> = ({
                                 {frontDoc.filename}
                               </div>
                               <div className="text-[11px] text-slate-400 mt-0.5">
-                                {frontDoc.sizeKb} KB &bull; Reemplazar
+                                {frontDoc.sizeKb} KB &bull; {isEn ? "Replace" : "Reemplazar"}
                               </div>
                             </div>
                           </div>
@@ -317,9 +350,12 @@ const KycExpressModal: React.FC<KycExpressModalProps> = ({
                         <div className="w-full flex flex-col items-center justify-center text-center">
                           <Upload className="w-5 h-5 text-slate-400 mb-1.5" />
                           <span className="text-xs font-semibold text-slate-200">
-                            Subir {needsTwoSides ? "Anverso" : "Pasaporte"}
+                            {isEn ? "Upload " : "Subir "}
+                            {needsTwoSides ? (isEn ? "Front" : "Anverso") : isEn ? "Passport" : "Pasaporte"}
                           </span>
-                          <span className="text-[10px] text-slate-400 mt-0.5">JPG, PNG, WEBP o PDF (máx 5MB)</span>
+                          <span className="text-[10px] text-slate-400 mt-0.5">
+                            {isEn ? "JPG, PNG, WEBP or PDF (max 5MB)" : "JPG, PNG, WEBP o PDF (máx 5MB)"}
+                          </span>
                         </div>
                       )}
                     </div>
@@ -329,9 +365,11 @@ const KycExpressModal: React.FC<KycExpressModalProps> = ({
                   {needsTwoSides && (
                     <div>
                       <div className="flex items-center justify-between text-[11px] mb-1.5">
-                        <span className="text-slate-300 font-medium">Cara 2: Reverso (Dorso)</span>
+                        <span className="text-slate-300 font-medium">
+                          {isEn ? "Side 2: Back" : "Cara 2: Reverso (Dorso)"}
+                        </span>
                         {backDoc && (
-                          <span className="text-emerald-400 font-bold">&#10003; Listo</span>
+                          <span className="text-emerald-400 font-bold">&#10003; {isEn ? "Ready" : "Listo"}</span>
                         )}
                       </div>
                       <input
@@ -360,7 +398,7 @@ const KycExpressModal: React.FC<KycExpressModalProps> = ({
                               {backDoc.previewUrl ? (
                                 <img
                                   src={backDoc.previewUrl}
-                                  alt="Reverso"
+                                  alt={isEn ? "Back" : "Reverso"}
                                   className="w-14 h-14 rounded-lg object-cover border border-emerald-500/40 shrink-0"
                                 />
                               ) : (
@@ -373,7 +411,7 @@ const KycExpressModal: React.FC<KycExpressModalProps> = ({
                                   {backDoc.filename}
                                 </div>
                                 <div className="text-[11px] text-slate-400 mt-0.5">
-                                  {backDoc.sizeKb} KB &bull; Reemplazar
+                                  {backDoc.sizeKb} KB &bull; {isEn ? "Replace" : "Reemplazar"}
                                 </div>
                               </div>
                             </div>
@@ -382,8 +420,12 @@ const KycExpressModal: React.FC<KycExpressModalProps> = ({
                         ) : (
                           <div className="w-full flex flex-col items-center justify-center text-center">
                             <Upload className="w-5 h-5 text-slate-400 mb-1.5" />
-                            <span className="text-xs font-semibold text-slate-200">Subir Reverso</span>
-                            <span className="text-[10px] text-slate-400 mt-0.5">JPG, PNG, WEBP o PDF (máx 5MB)</span>
+                            <span className="text-xs font-semibold text-slate-200">
+                              {isEn ? "Upload Back Side" : "Subir Reverso"}
+                            </span>
+                            <span className="text-[10px] text-slate-400 mt-0.5">
+                              {isEn ? "JPG, PNG, WEBP or PDF (max 5MB)" : "JPG, PNG, WEBP o PDF (máx 5MB)"}
+                            </span>
                           </div>
                         )}
                       </div>
@@ -396,21 +438,21 @@ const KycExpressModal: React.FC<KycExpressModalProps> = ({
               <div className="rounded-xl border border-[#232F46] bg-[#11192A] p-4">
                 <div className="flex items-center gap-2 text-[11px] font-bold tracking-wider uppercase text-slate-300 mb-3">
                   <CreditCard className="w-3.5 h-3.5 text-amber-400" />
-                  <span>Datos de Verificación (Opcional)</span>
+                  <span>{isEn ? "Verification Details (Optional)" : "Datos de Verificación (Opcional)"}</span>
                 </div>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <input
                     type="text"
                     value={docNumber}
                     onChange={(e) => setDocNumber(e.target.value)}
-                    placeholder="Número de documento"
+                    placeholder={isEn ? "Document number" : "Número de documento"}
                     className="w-full px-3.5 py-2.5 rounded-xl border border-[#25334D] bg-[#0B101B] text-xs text-white placeholder-slate-500 focus:outline-none focus:border-amber-500"
                   />
                   <input
                     type="text"
                     value={fullName}
                     onChange={(e) => setFullName(e.target.value)}
-                    placeholder="Nombre completo"
+                    placeholder={isEn ? "Full legal name" : "Nombre completo"}
                     className="w-full px-3.5 py-2.5 rounded-xl border border-[#25334D] bg-[#0B101B] text-xs text-white placeholder-slate-500 focus:outline-none focus:border-amber-500"
                   />
                 </div>
@@ -421,8 +463,12 @@ const KycExpressModal: React.FC<KycExpressModalProps> = ({
             <div className="flex flex-wrap items-center justify-between gap-3 px-6 py-4 border-t border-[#1D283E] bg-[#0B101C]">
               <span className="text-xs text-slate-400">
                 {isReadyToSubmit
-                  ? `Listo para enviar ${activeDocOption.sides} ${activeDocOption.sides === 1 ? "imagen" : "imágenes"}`
-                  : `Cargadas ${readyCount}/${activeDocOption.sides} imágenes requeridas`}
+                  ? isEn
+                    ? `Ready to submit ${activeDocOption.sides} ${activeDocOption.sides === 1 ? "image" : "images"}`
+                    : `Listo para enviar ${activeDocOption.sides} ${activeDocOption.sides === 1 ? "imagen" : "imágenes"}`
+                  : isEn
+                    ? `Uploaded ${readyCount}/${activeDocOption.sides} required images`
+                    : `Cargadas ${readyCount}/${activeDocOption.sides} imágenes requeridas`}
               </span>
 
               <div className="flex items-center gap-3">
@@ -432,7 +478,7 @@ const KycExpressModal: React.FC<KycExpressModalProps> = ({
                   onClick={onClose}
                   className="px-4 py-2 text-xs font-semibold text-slate-300 hover:text-white cursor-pointer"
                 >
-                  Cancelar
+                  {isEn ? "Cancel" : "Cancelar"}
                 </button>
                 <button
                   type="submit"
@@ -441,8 +487,12 @@ const KycExpressModal: React.FC<KycExpressModalProps> = ({
                 >
                   <span>
                     {submitting
-                      ? "ENVIANDO..."
-                      : `ENVIAR ${activeDocOption.sides} ${activeDocOption.sides === 1 ? "IMAGEN" : "IMÁGENES"} Y VERIFICAR`}
+                      ? isEn
+                        ? "SUBMITTING..."
+                        : "ENVIANDO..."
+                      : isEn
+                        ? `SUBMIT ${activeDocOption.sides} ${activeDocOption.sides === 1 ? "IMAGE" : "IMAGES"} & VERIFY`
+                        : `ENVIAR ${activeDocOption.sides} ${activeDocOption.sides === 1 ? "IMAGEN" : "IMÁGENES"} Y VERIFICAR`}
                   </span>
                   <ArrowRight className="w-3.5 h-3.5" />
                 </button>

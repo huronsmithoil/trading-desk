@@ -5,8 +5,11 @@ import { ArrowLeft, CheckCircle2, Eye, EyeOff, Lock } from "lucide-react";
 import toast from "react-hot-toast";
 import { authApi } from "../../services/authApi";
 import { extractApiError } from "../../services/httpClient";
+import { useLanguage } from "../../context/LanguageContext";
 
 const ResetPasswordPage: React.FC = () => {
+  const { lang } = useLanguage();
+  const isEn = lang === "en";
   const [searchParams] = useSearchParams();
   const navigate = useNavigate();
   const token = searchParams.get("token") || "";
@@ -26,15 +29,19 @@ const ResetPasswordPage: React.FC = () => {
     e.preventDefault();
     setError("");
     if (!token || !email) {
-      setError("Invalid or missing reset parameters.");
+      setError(isEn ? "Invalid or missing reset parameters." : "Parámetros de restablecimiento inválidos o faltantes.");
       return;
     }
     if (!isStrong) {
-      setError("Password must include 8+ characters, uppercase, lowercase, and a number.");
+      setError(
+        isEn
+          ? "Password must include 8+ characters, uppercase, lowercase, and a number."
+          : "La contraseña debe tener 8+ caracteres, mayúscula, minúscula y número."
+      );
       return;
     }
     if (password !== confirmPassword) {
-      setError("Passwords do not match.");
+      setError(isEn ? "Passwords do not match." : "Las contraseñas no coinciden.");
       return;
     }
 
@@ -42,9 +49,9 @@ const ResetPasswordPage: React.FC = () => {
     try {
       await authApi.resetPassword(token, email, password);
       setDone(true);
-      toast.success("Password updated successfully.");
+      toast.success(isEn ? "Password updated successfully." : "Contraseña actualizada correctamente.");
     } catch (err) {
-      setError(extractApiError(err, "Failed to reset password."));
+      setError(extractApiError(err, isEn ? "Failed to reset password." : "No se pudo restablecer la contraseña."));
     } finally {
       setLoading(false);
     }
@@ -63,8 +70,12 @@ const ResetPasswordPage: React.FC = () => {
               <div className="text-xl font-extrabold text-slate-900">
                 HSO <span className="text-red-600">Trading</span>
               </div>
-              <h2 className="text-2xl font-bold text-slate-900 mt-2">Reset Your Password</h2>
-              <p className="text-xs text-slate-500 mt-1">Enter your new secure password below.</p>
+              <h2 className="text-2xl font-bold text-slate-900 mt-2">
+                {isEn ? "Reset Your Password" : "Restablecer Contraseña"}
+              </h2>
+              <p className="text-xs text-slate-500 mt-1">
+                {isEn ? "Enter your new secure password below." : "Ingresa tu nueva contraseña segura abajo."}
+              </p>
             </div>
 
             {error && (
@@ -75,14 +86,16 @@ const ResetPasswordPage: React.FC = () => {
 
             <form onSubmit={handleSubmit} className="space-y-4">
               <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">New Password</label>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  {isEn ? "New Password" : "Nueva Contraseña"}
+                </label>
                 <div className="relative">
                   <Lock className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
                   <input
                     type={showPwd ? "text" : "password"}
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
-                    placeholder="8+ chars, upper, lower, number"
+                    placeholder={isEn ? "8+ chars, upper, lower, number" : "8+ caracteres, mayús., minús., número"}
                     className="w-full pl-9 pr-10 py-2.5 text-sm border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-red-500"
                   />
                   <button
@@ -96,14 +109,16 @@ const ResetPasswordPage: React.FC = () => {
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">Confirm New Password</label>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  {isEn ? "Confirm New Password" : "Confirmar Nueva Contraseña"}
+                </label>
                 <div className="relative">
                   <Lock className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
                   <input
                     type={showPwd ? "text" : "password"}
                     value={confirmPassword}
                     onChange={(e) => setConfirmPassword(e.target.value)}
-                    placeholder="Confirm password"
+                    placeholder={isEn ? "Confirm password" : "Confirmar contraseña"}
                     className="w-full pl-9 pr-3 py-2.5 text-sm border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-red-500"
                   />
                 </div>
@@ -114,7 +129,7 @@ const ResetPasswordPage: React.FC = () => {
                 disabled={loading}
                 className="w-full py-3 px-4 rounded-xl bg-red-600 hover:bg-red-700 disabled:opacity-60 text-white font-bold text-sm uppercase tracking-wider cursor-pointer"
               >
-                {loading ? "Updating..." : "Reset Password"}
+                {loading ? (isEn ? "Updating..." : "Actualizando...") : isEn ? "Reset Password" : "Restablecer Contraseña"}
               </button>
 
               <button
@@ -122,7 +137,7 @@ const ResetPasswordPage: React.FC = () => {
                 onClick={() => navigate("/login")}
                 className="w-full py-2.5 px-4 rounded-xl border border-slate-200 text-slate-700 hover:bg-slate-50 text-sm font-semibold flex items-center justify-center gap-2 cursor-pointer"
               >
-                <ArrowLeft className="w-4 h-4" /> Back to Login
+                <ArrowLeft className="w-4 h-4" /> {isEn ? "Back to Login" : "Volver al Login"}
               </button>
             </form>
           </>
@@ -131,14 +146,20 @@ const ResetPasswordPage: React.FC = () => {
             <div className="mx-auto w-14 h-14 rounded-full bg-emerald-50 border border-emerald-200 flex items-center justify-center text-emerald-600">
               <CheckCircle2 className="w-7 h-7" />
             </div>
-            <h3 className="text-2xl font-bold text-slate-900">Password Updated</h3>
-            <p className="text-sm text-slate-600">All previous sessions were revoked for security.</p>
+            <h3 className="text-2xl font-bold text-slate-900">
+              {isEn ? "Password Updated" : "Contraseña Actualizada"}
+            </h3>
+            <p className="text-sm text-slate-600">
+              {isEn
+                ? "All previous sessions were revoked for security."
+                : "Todas las sesiones anteriores fueron revocadas por seguridad."}
+            </p>
             <button
               type="button"
               onClick={() => navigate("/login")}
               className="w-full py-3 px-4 rounded-xl bg-red-600 hover:bg-red-700 text-white font-bold text-sm cursor-pointer"
             >
-              Go to Login
+              {isEn ? "Go to Login" : "Ir al Login"}
             </button>
           </div>
         )}

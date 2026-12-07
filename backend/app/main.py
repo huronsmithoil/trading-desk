@@ -10,9 +10,13 @@ from fastapi import FastAPI, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 from starlette.middleware.base import BaseHTTPMiddleware
 
+from app.api.invoices_router import router as invoices_router
 from app.api.market_router import router as market_router
+from app.api.notification_router import router as notification_router
+from app.api.preferences_router import router as preferences_router
 from app.api.quote_router import router as quote_router
 from app.api.support_crm_router import router as support_crm_router
+from app.api.transactions_router import router as transactions_router
 from app.auth.auth_router import desk_bridge_router
 from app.auth.auth_router import router as auth_router
 from app.config import settings
@@ -96,6 +100,14 @@ def create_app() -> FastAPI:
     app.include_router(quote_router, prefix="/api")
     app.include_router(support_crm_router)
     app.include_router(support_crm_router, prefix="/api")
+    app.include_router(notification_router)
+    app.include_router(notification_router, prefix="/api")
+    app.include_router(invoices_router)
+    app.include_router(invoices_router, prefix="/api")
+    app.include_router(transactions_router)
+    app.include_router(transactions_router, prefix="/api")
+    app.include_router(preferences_router)
+    app.include_router(preferences_router, prefix="/api")
     return app
 
 

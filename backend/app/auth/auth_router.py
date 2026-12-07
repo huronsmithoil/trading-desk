@@ -59,6 +59,7 @@ from app.integrations.odoo_bridge import (
     verify_hmac_hex,
 )
 from app.services.mailer import HSOTradingMailer, get_mailer
+from app.services.notification_service import create_in_app_notification
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 desk_bridge_router = APIRouter(prefix="/desk", tags=["odoo_bridge"])
@@ -355,6 +356,15 @@ def complete_activation(
     db.add(user)
     db.add(token_row)
     db.commit()
+
+    create_in_app_notification(
+        db,
+        user_id=user.id,
+        title="ACCOUNT_ACTIVATED",
+        message="Account confirmed via info@hsotrading.com. Ready for Market Price & telemetry.",
+        category="SYSTEM",
+        open_url="Home",
+    )
 
     session_tokens = _issue_session_tokens(db, user, request, response)
     return {
@@ -720,6 +730,14 @@ async def _handle_kyc_gate_webhook(
                     synchronize_session=False,
                 )
             )
+        create_in_app_notification(
+            db,
+            user_id=user.id,
+            title=f"KYC_GATE_{payload.kyc_gate}",
+            message=f"Compliance status updated to gate {payload.kyc_gate} ({user.kyc_status}).",
+            category="KYC",
+            open_url="Due Diligence",
+        )
     db.commit()
     return {
         "status": "ok",
@@ -936,6 +954,15 @@ def submit_kyc_express(
     db.add(user)
     db.commit()
     db.refresh(submission)
+
+    create_in_app_notification(
+        db,
+        user_id=user.id,
+        title="KYC_SUBMITTED",
+        message=f"KYC dossier ({submission.document_type.upper()}) received for compliance verification.",
+        category="KYC",
+        open_url="Due Diligence",
+    )
 
     submitted_iso = (
         submission.created_at.isoformat()

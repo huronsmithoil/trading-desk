@@ -16,6 +16,7 @@ from app.auth.security_jwt import decode_access_token
 from app.config import settings
 from app.db.database import get_db
 from app.db.models import SessionToken, User
+from app.services.notification_service import create_in_app_notification
 from app.integrations.odoo_bridge import (
     create_odoo_crm_inquiry,
     create_odoo_support_ticket,
@@ -241,6 +242,15 @@ def create_support_ticket(
         user.odoo_partner_id = str(res["partner_id"])
         db.add(user)
         db.commit()
+
+    create_in_app_notification(
+        db,
+        user_id=user.id,
+        title="SUPPORT_TICKET_CREATED",
+        message=f"Support ticket {res['ticket_ref']}: {body.subject.strip()}",
+        category="SUPPORT",
+        open_url="Support",
+    )
 
     return SupportTicketCreateResponse(
         ok=True,

@@ -21,6 +21,7 @@ import {
   formatMarketPrice,
 } from "../../services/marketApi";
 import { useTheme } from "../../context/ThemeContext";
+import { useLanguage } from "../../context/LanguageContext";
 import { useMarketFavorites } from "../../hooks/useMarketFavorites";
 
 export interface PortfolioWidgetSharedProps {
@@ -48,6 +49,21 @@ function filterByPortfolioScope(items: MarketItem[], scopeFilter: PortfolioSourc
   return items;
 }
 
+function formatScopeLabel(scope: PortfolioSourceFilter, isEn: boolean): string {
+  switch (scope) {
+    case "All Markets":
+      return isEn ? "All Markets" : "Todos los Mercados";
+    case "Físicos (Oil & Gas)":
+      return isEn ? "Physical (Oil & Gas)" : "Físicos (Oil & Gas)";
+    case "Crude Oil":
+      return isEn ? "Crude Oil" : "Crudo";
+    case "Natural Gas & NGLs":
+      return isEn ? "Natural Gas & NGLs" : "Gas Natural y NGLs";
+    default:
+      return scope;
+  }
+}
+
 interface StoredPosition {
   symbol: string;
   quantity: number;
@@ -69,6 +85,8 @@ function readStoredPositions(): StoredPosition[] {
 /* 1. BalanceWidget (Signature Crimson Gradient + Zero Synthetic Balance)     */
 /* -------------------------------------------------------------------------- */
 export const BalanceWidget: React.FC<PortfolioWidgetSharedProps> = () => {
+  const { lang } = useLanguage();
+  const isEn = lang === "en";
   const positions = useMemo(() => readStoredPositions(), []);
   const totalBalance = useMemo(
     () => positions.reduce((acc, p) => acc + (Number(p.value_usd) || 0), 0),
@@ -91,7 +109,7 @@ export const BalanceWidget: React.FC<PortfolioWidgetSharedProps> = () => {
 
       <div>
         <p className="text-white/80 font-semibold mb-2 tracking-widest uppercase text-xs">
-          Total Balance
+          {isEn ? "Total Balance" : "Balance Total"}
         </p>
         <h2 className="text-4xl lg:text-5xl font-bold tracking-tight tabular-nums">
           ${totalBalance.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
@@ -102,7 +120,9 @@ export const BalanceWidget: React.FC<PortfolioWidgetSharedProps> = () => {
         <div className="flex items-center gap-2 text-white/95 font-medium tabular-nums">
           <TrendingUp className="w-4 h-4 text-emerald-300" />
           <span className="text-emerald-300 font-bold">+$0.00 (0.00%)</span>
-          <span className="text-white/65 uppercase tracking-wider text-[10px]">All time</span>
+          <span className="text-white/65 uppercase tracking-wider text-[10px]">
+            {isEn ? "All time" : "Histórico"}
+          </span>
         </div>
         <span className="text-[10px] font-semibold uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-white/15">
           USD Desk
@@ -122,6 +142,8 @@ export const AssetAllocationWidget: React.FC<PortfolioWidgetSharedProps> = ({
   onNavigateMarkets,
 }) => {
   const { darkMode } = useTheme();
+  const { lang } = useLanguage();
+  const isEn = lang === "en";
   const { favorites } = useMarketFavorites();
   const [viewMode, setViewMode] = useState<"quantity" | "value">("quantity");
   const positions = useMemo(() => readStoredPositions(), []);
@@ -167,7 +189,7 @@ export const AssetAllocationWidget: React.FC<PortfolioWidgetSharedProps> = ({
       <div className="flex flex-wrap justify-between items-center gap-3 mb-5">
         <div className="flex items-center gap-3">
           <h3 className={`text-sm font-bold tracking-widest uppercase ${darkMode ? "text-gray-200" : "text-[#0D1D3A]"}`}>
-            Asset Allocation
+            {isEn ? "Asset Allocation" : "Asignación de Activos"}
           </h3>
           <div className={`flex rounded-lg p-0.5 ${darkMode ? "bg-gray-700" : "bg-slate-100"}`}>
             {(["quantity", "value"] as const).map((mode) => {
@@ -194,7 +216,9 @@ export const AssetAllocationWidget: React.FC<PortfolioWidgetSharedProps> = ({
                       className={`absolute inset-0 rounded-md shadow-xs ${darkMode ? "bg-gray-600" : "bg-white"}`}
                     />
                   )}
-                  <span className="relative z-10">{mode === "quantity" ? "Quantity" : "Value"}</span>
+                  <span className="relative z-10">
+                    {mode === "quantity" ? (isEn ? "Quantity" : "Cantidad") : isEn ? "Value" : "Valor"}
+                  </span>
                 </button>
               );
             })}
@@ -205,7 +229,7 @@ export const AssetAllocationWidget: React.FC<PortfolioWidgetSharedProps> = ({
             darkMode ? "bg-gray-700 text-gray-300" : "bg-slate-100 text-[#646E82]"
           }`}
         >
-          Portfolio
+          {isEn ? "Portfolio" : "Portafolio"}
         </span>
       </div>
 
@@ -229,7 +253,7 @@ export const AssetAllocationWidget: React.FC<PortfolioWidgetSharedProps> = ({
             </svg>
             <div className="absolute inset-0 flex flex-col items-center justify-center text-center">
               <span className={`text-[10px] uppercase font-bold ${darkMode ? "text-gray-400" : "text-[#646E82]"}`}>
-                Activos
+                {isEn ? "Assets" : "Activos"}
               </span>
               <span className={`text-xl font-bold tabular-nums ${darkMode ? "text-white" : "text-[#0D1D3A]"}`}>
                 {slices.length}
@@ -273,11 +297,16 @@ export const AssetAllocationWidget: React.FC<PortfolioWidgetSharedProps> = ({
 
           <div className="flex-1 text-center md:text-left">
             <p className={`text-sm font-bold ${darkMode ? "text-gray-200" : "text-[#0D1D3A]"}`}>
-              Sin asignaciones físicas o bancarias activas
+              {isEn ? "No active physical or cash allocations" : "Sin asignaciones físicas o bancarias activas"}
             </p>
             <p className={`text-xs mt-1 leading-relaxed ${darkMode ? "text-gray-400" : "text-[#646E82]"}`}>
-              La distribución se calculará automáticamente con tus órdenes reales al habilitar ejecución física o fondos USD.
-              {favCount > 0 && ` Tienes ${favCount} favoritos monitoreados en Watchlist.`}
+              {isEn
+                ? "Allocation will calculate automatically from your live orders once physical execution or USD funds are active."
+                : "La distribución se calculará automáticamente con tus órdenes reales al habilitar ejecución física o fondos USD."}
+              {favCount > 0 &&
+                (isEn
+                  ? ` You have ${favCount} favorites tracked in Watchlist.`
+                  : ` Tienes ${favCount} favoritos monitoreados en Watchlist.`)}
             </p>
             <button
               type="button"
@@ -285,7 +314,7 @@ export const AssetAllocationWidget: React.FC<PortfolioWidgetSharedProps> = ({
               className="mt-3 inline-flex items-center gap-1.5 text-xs font-bold text-red-600 dark:text-red-400 hover:underline cursor-pointer"
             >
               <Compass className="w-3.5 h-3.5" />
-              <span>Explorar Oil &amp; Gas Physical &rarr;</span>
+              <span>{isEn ? "Explore Oil & Gas Physical →" : "Explorar Oil & Gas Physical →"}</span>
             </button>
           </div>
         </div>
@@ -299,6 +328,8 @@ export const AssetAllocationWidget: React.FC<PortfolioWidgetSharedProps> = ({
 /* -------------------------------------------------------------------------- */
 export const PerformanceWidget: React.FC<PortfolioWidgetSharedProps> = ({ markets }) => {
   const { darkMode } = useTheme();
+  const { lang } = useLanguage();
+  const isEn = lang === "en";
   const { favorites } = useMarketFavorites();
   const [timeframe, setTimeframe] = useState<ChartTimeframe>("1M");
   const [mode, setMode] = useState<"account" | "benchmark">("account");
@@ -344,7 +375,7 @@ export const PerformanceWidget: React.FC<PortfolioWidgetSharedProps> = ({ market
         <div className="flex items-center gap-3">
           <h3 className={`text-sm font-bold tracking-widest uppercase flex items-center gap-2 ${darkMode ? "text-gray-200" : "text-[#0D1D3A]"}`}>
             <Activity className="w-4 h-4 text-red-600" />
-            Métricas de Rendimiento
+            {isEn ? "Performance Metrics" : "Métricas de Rendimiento"}
           </h3>
 
           <div className={`flex rounded-lg p-0.5 ${darkMode ? "bg-gray-700" : "bg-slate-100"}`}>
@@ -361,7 +392,7 @@ export const PerformanceWidget: React.FC<PortfolioWidgetSharedProps> = ({ market
                   : "text-[#646E82]"
               }`}
             >
-              Mi Cuenta
+              {isEn ? "My Account" : "Mi Cuenta"}
             </button>
             <button
               type="button"
@@ -376,7 +407,7 @@ export const PerformanceWidget: React.FC<PortfolioWidgetSharedProps> = ({ market
                   : "text-[#646E82]"
               }`}
             >
-              Benchmark FuelTrack
+              {isEn ? "FuelTrack Benchmark" : "Benchmark FuelTrack"}
             </button>
           </div>
         </div>
@@ -444,11 +475,14 @@ export const PerformanceWidget: React.FC<PortfolioWidgetSharedProps> = ({ market
         >
           <Activity className={`w-8 h-8 mb-2.5 opacity-60 ${darkMode ? "text-gray-500" : "text-slate-400"}`} />
           <p className={`text-xs font-bold ${darkMode ? "text-gray-300" : "text-[#0D1D3A]"}`}>
-            Sin historial de rendimiento de cuenta activo
+            {isEn ? "No active account performance history" : "Sin historial de rendimiento de cuenta activo"}
           </p>
           <p className={`text-[11px] max-w-sm mt-1 leading-relaxed ${darkMode ? "text-gray-400" : "text-[#646E82]"}`}>
-            Los retornos reales de cuenta aparecerán cuando registres fondeo o contratos físicos. Puedes alternar a{" "}
-            <strong>Benchmark FuelTrack</strong> arriba para seguir precios vivos.
+            {isEn
+              ? "Live account returns will appear once you record funding or physical contracts. You can switch to "
+              : "Los retornos reales de cuenta aparecerán cuando registres fondeo o contratos físicos. Puedes alternar a "}
+            <strong>{isEn ? "FuelTrack Benchmark" : "Benchmark FuelTrack"}</strong>{" "}
+            {isEn ? "above to follow live prices." : "arriba para seguir precios vivos."}
           </p>
         </div>
       )}
@@ -465,7 +499,9 @@ export const TrackReferenceWidget: React.FC<PortfolioWidgetSharedProps> = ({
   onSelectMarket,
 }) => {
   const { darkMode } = useTheme();
-  const { favorites } = useMarketFavorites();
+  const { lang } = useLanguage();
+  const isEn = lang === "en";
+  const { favorites, isFavorite, toggleFavorite, sortByFavorites } = useMarketFavorites();
   const [scopeFilter, setScopeFilter] = useState<PortfolioSourceFilter>("All Markets");
   const [dropdownOpen, setDropdownOpen] = useState(false);
   const dropdownRef = useRef<HTMLDivElement>(null);
@@ -482,8 +518,8 @@ export const TrackReferenceWidget: React.FC<PortfolioWidgetSharedProps> = ({
 
   const scoped = useMemo(() => filterByPortfolioScope(markets, scopeFilter), [markets, scopeFilter]);
   const favItems = useMemo(
-    () => scoped.filter((m) => favorites.includes(m.symbol.toUpperCase())),
-    [scoped, favorites]
+    () => sortByFavorites(scoped.filter((m) => favorites.includes(m.symbol.toUpperCase()))),
+    [scoped, favorites, sortByFavorites]
   );
   const usingFallbackTop = favItems.length === 0;
   const rows = (usingFallbackTop ? scoped.slice(0, 5) : favItems.slice(0, 6));
@@ -503,10 +539,16 @@ export const TrackReferenceWidget: React.FC<PortfolioWidgetSharedProps> = ({
         <div>
           <h3 className={`text-sm font-bold tracking-widest uppercase flex items-center gap-2 ${darkMode ? "text-gray-200" : "text-[#0D1D3A]"}`}>
             <TrendingUp className="w-4 h-4 text-red-600" />
-            Track References
+            {isEn ? "Track References" : "Referencias de Mercado"}
           </h3>
           <p className={`text-[10px] mt-0.5 ${darkMode ? "text-gray-400" : "text-[#646E82]"}`}>
-            {usingFallbackTop ? "Top benchmarks FuelTrack (agrega ★ para personalizar)" : `${favItems.length} favoritos monitoreados`}
+            {usingFallbackTop
+              ? isEn
+                ? "Top FuelTrack benchmarks (add ★ to customize)"
+                : "Top benchmarks FuelTrack (agrega ★ para personalizar)"
+              : isEn
+                ? `${favItems.length} tracked favorites`
+                : `${favItems.length} favoritos monitoreados`}
           </p>
         </div>
 
@@ -520,7 +562,7 @@ export const TrackReferenceWidget: React.FC<PortfolioWidgetSharedProps> = ({
                 : "bg-red-50/80 hover:bg-red-50 text-red-600 border-red-200"
             }`}
           >
-            <span>{scopeFilter}</span>
+            <span>{formatScopeLabel(scopeFilter, isEn)}</span>
             <ChevronDown className={`w-3.5 h-3.5 transition-transform duration-200 ${dropdownOpen ? "rotate-180" : ""}`} />
           </button>
 
@@ -551,7 +593,7 @@ export const TrackReferenceWidget: React.FC<PortfolioWidgetSharedProps> = ({
                         : "text-[#646E82] hover:bg-slate-50"
                     }`}
                   >
-                    {opt}
+                    {formatScopeLabel(opt, isEn)}
                   </button>
                 ))}
               </motion.div>
@@ -566,7 +608,7 @@ export const TrackReferenceWidget: React.FC<PortfolioWidgetSharedProps> = ({
         </div>
       ) : rows.length === 0 ? (
         <div className="flex-1 flex items-center justify-center text-xs text-[#646E82] dark:text-gray-400">
-          Sin referencias disponibles para este filtro.
+          {isEn ? "No references available for this filter." : "Sin referencias disponibles para este filtro."}
         </div>
       ) : (
         <div className="space-y-3 flex-1">
@@ -578,20 +620,53 @@ export const TrackReferenceWidget: React.FC<PortfolioWidgetSharedProps> = ({
                 : null;
             const barWidthPct = Math.min(100, Math.max(8, (Math.abs(chg ?? 0) / maxAbsDelta) * 100));
             const isPos = (chg ?? 0) >= 0;
+            const fav = isFavorite(item.symbol);
             return (
-              <button
+              <div
                 key={item.symbol}
-                type="button"
+                role="button"
+                tabIndex={0}
                 onClick={() => onSelectMarket(item)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" || e.key === " ") {
+                    e.preventDefault();
+                    onSelectMarket(item);
+                  }
+                }}
                 className={`w-full text-left p-3 rounded-xl border transition-all cursor-pointer ${
-                  darkMode
+                  fav
+                    ? darkMode
+                      ? "bg-amber-500/5 border-amber-500/40 hover:border-amber-400/70"
+                      : "bg-amber-50/35 border-amber-300/80 hover:border-amber-400"
+                    : darkMode
                     ? "bg-gray-900/40 border-gray-700/80 hover:border-gray-600"
                     : "bg-slate-50/70 border-[#EAECEF] hover:bg-white hover:border-red-200"
                 }`}
               >
                 <div className="flex items-center justify-between gap-2.5 text-xs">
-                  <div className="min-w-0 flex-1">
-                    <span className="font-mono font-bold text-red-600 dark:text-red-400 mr-2">{item.symbol}</span>
+                  <div className="min-w-0 flex-1 flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onMouseDown={(e) => e.stopPropagation()}
+                      onClick={(e) => toggleFavorite(item.symbol, e)}
+                      aria-label={
+                        fav
+                          ? isEn
+                            ? "Remove from favorites"
+                            : "Quitar de favoritos"
+                          : isEn
+                          ? "Add to favorites"
+                          : "Agregar a favoritos"
+                      }
+                      className="p-1 -m-0.5 rounded-lg shrink-0 hover:bg-amber-500/15 hover:scale-110 transition-all cursor-pointer"
+                    >
+                      <Star
+                        className={`w-3.5 h-3.5 ${
+                          fav ? "fill-amber-400 text-amber-500" : darkMode ? "text-gray-500" : "text-slate-300"
+                        }`}
+                      />
+                    </button>
+                    <span className="font-mono font-bold text-red-600 dark:text-red-400 shrink-0">{item.symbol}</span>
                     <span className={`font-semibold truncate ${darkMode ? "text-gray-200" : "text-[#0D1D3A]"}`}>
                       {item.name}
                     </span>
@@ -625,7 +700,7 @@ export const TrackReferenceWidget: React.FC<PortfolioWidgetSharedProps> = ({
                     {formatChangePct(chg)}
                   </span>
                 </div>
-              </button>
+              </div>
             );
           })}
         </div>
@@ -644,7 +719,9 @@ export const WatchlistWidget: React.FC<PortfolioWidgetSharedProps> = ({
   onNavigateMarkets,
 }) => {
   const { darkMode } = useTheme();
-  const { favorites, toggleFavorite } = useMarketFavorites();
+  const { lang } = useLanguage();
+  const isEn = lang === "en";
+  const { favorites, toggleFavorite, sortByFavorites } = useMarketFavorites();
   const [scopeFilter, setScopeFilter] = useState<PortfolioSourceFilter>("All Markets");
   const [dropdownOpen, setDropdownOpen] = useState(false);
   const dropdownRef = useRef<HTMLDivElement>(null);
@@ -660,9 +737,9 @@ export const WatchlistWidget: React.FC<PortfolioWidgetSharedProps> = ({
   }, []);
 
   const favoriteItems = useMemo(() => {
-    const starred = markets.filter((m) => favorites.includes(m.symbol.toUpperCase()));
+    const starred = sortByFavorites(markets.filter((m) => favorites.includes(m.symbol.toUpperCase())));
     return filterByPortfolioScope(starred, scopeFilter);
-  }, [markets, favorites, scopeFilter]);
+  }, [markets, favorites, scopeFilter, sortByFavorites]);
 
   return (
     <div
@@ -673,7 +750,7 @@ export const WatchlistWidget: React.FC<PortfolioWidgetSharedProps> = ({
       <div className="flex justify-between items-center gap-2 mb-5">
         <h3 className={`text-sm font-bold tracking-widest uppercase flex items-center gap-2 ${darkMode ? "text-gray-200" : "text-[#0D1D3A]"}`}>
           <Star className="w-4 h-4 text-amber-500 fill-amber-400" />
-          Watchlists
+          {isEn ? "Watchlists" : "Lista de Seguimiento"}
         </h3>
 
         <div className="relative" ref={dropdownRef}>
@@ -686,7 +763,7 @@ export const WatchlistWidget: React.FC<PortfolioWidgetSharedProps> = ({
                 : "bg-slate-50 hover:bg-slate-100 text-[#646E82] border-[#EAECEF]"
             }`}
           >
-            <span className="max-w-[100px] truncate">{scopeFilter}</span>
+            <span className="max-w-[100px] truncate">{formatScopeLabel(scopeFilter, isEn)}</span>
             <ChevronDown className={`w-3.5 h-3.5 transition-transform duration-200 ${dropdownOpen ? "rotate-180" : ""}`} />
           </button>
 
@@ -717,7 +794,7 @@ export const WatchlistWidget: React.FC<PortfolioWidgetSharedProps> = ({
                         : "text-[#646E82] hover:bg-slate-50"
                     }`}
                   >
-                    {opt}
+                    {formatScopeLabel(opt, isEn)}
                   </button>
                 ))}
               </motion.div>
@@ -747,7 +824,7 @@ export const WatchlistWidget: React.FC<PortfolioWidgetSharedProps> = ({
                   <button
                     type="button"
                     onClick={(e) => toggleFavorite(item.symbol, e)}
-                    title="Quitar de Watchlist"
+                    title={isEn ? "Remove from Watchlist" : "Quitar de Watchlist"}
                     className="shrink-0 hover:scale-110 transition-transform cursor-pointer"
                   >
                     <Star className="w-3.5 h-3.5 fill-amber-400 text-amber-500" />
@@ -783,17 +860,19 @@ export const WatchlistWidget: React.FC<PortfolioWidgetSharedProps> = ({
           <div className="flex-1 flex flex-col items-center justify-center text-center py-6 px-4">
             <Star className={`w-7 h-7 mb-2 opacity-30 ${darkMode ? "text-gray-400" : "text-slate-400"}`} />
             <p className={`text-xs font-semibold ${darkMode ? "text-gray-300" : "text-[#0D1D3A]"}`}>
-              Tu Watchlist está vacía
+              {isEn ? "Your Watchlist is empty" : "Tu Watchlist está vacía"}
             </p>
             <p className={`text-[11px] mt-1 ${darkMode ? "text-gray-400" : "text-[#646E82]"}`}>
-              Haz clic en ★ en cualquier activo Oil &amp; Gas para monitorearlo aquí.
+              {isEn
+                ? "Click ★ on any Oil & Gas asset to monitor it here."
+                : "Haz clic en ★ en cualquier activo Oil & Gas para monitorearlo aquí."}
             </p>
             <button
               type="button"
               onClick={onNavigateMarkets}
               className="mt-3 px-3 py-1.5 rounded-xl bg-red-600/10 hover:bg-red-600 text-red-600 hover:text-white dark:text-red-300 text-xs font-bold transition-colors cursor-pointer"
             >
-              Explorar Mercados
+              {isEn ? "Explore Markets" : "Explorar Mercados"}
             </button>
           </div>
         )}
@@ -817,6 +896,8 @@ interface SavedTrade {
 
 export const TransactionHistoryWidget: React.FC<PortfolioWidgetSharedProps> = () => {
   const { darkMode } = useTheme();
+  const { lang } = useLanguage();
+  const isEn = lang === "en";
   const [platformFilter, setPlatformFilter] = useState<"All" | "Physical" | "Trading" | "P2P">("All");
 
   const transactions = useMemo<SavedTrade[]>(() => {
@@ -850,12 +931,22 @@ export const TransactionHistoryWidget: React.FC<PortfolioWidgetSharedProps> = ()
       <div className="flex flex-wrap justify-between items-center gap-3 mb-5">
         <h3 className={`text-sm font-bold tracking-widest uppercase flex items-center gap-2 ${darkMode ? "text-gray-200" : "text-[#0D1D3A]"}`}>
           <Clock className="w-4 h-4 text-red-600" />
-          Transaction History
+          {isEn ? "Transaction History" : "Historial de Transacciones"}
         </h3>
 
         <div className={`flex p-1 rounded-xl ${darkMode ? "bg-gray-700" : "bg-slate-100"}`}>
           {(["All", "Physical", "Trading", "P2P"] as const).map((f) => {
             const active = platformFilter === f;
+            const label =
+              f === "All"
+                ? isEn
+                  ? "All Platforms"
+                  : "Todas las Plataformas"
+                : f === "Physical"
+                  ? isEn
+                    ? "Physical"
+                    : "Físico"
+                  : f;
             return (
               <button
                 key={f}
@@ -878,7 +969,7 @@ export const TransactionHistoryWidget: React.FC<PortfolioWidgetSharedProps> = ()
                     className={`absolute inset-0 rounded-lg shadow-2xs ${darkMode ? "bg-gray-600" : "bg-white"}`}
                   />
                 )}
-                <span className="relative z-10">{f === "All" ? "All Platforms" : f}</span>
+                <span className="relative z-10">{label}</span>
               </button>
             );
           })}
@@ -889,12 +980,12 @@ export const TransactionHistoryWidget: React.FC<PortfolioWidgetSharedProps> = ()
         <table className="w-full text-left border-separate border-spacing-y-2">
           <thead>
             <tr className={`text-[10px] uppercase tracking-wider ${darkMode ? "text-gray-400" : "text-[#646E82]"}`}>
-              <th className="py-2 px-4 font-bold">Type</th>
-              <th className="py-2 px-4 font-bold">Asset</th>
-              <th className="py-2 px-4 font-bold">Amount</th>
-              <th className="py-2 px-4 font-bold">Price</th>
-              <th className="py-2 px-4 font-bold">Platform</th>
-              <th className="py-2 px-4 font-bold">Date</th>
+              <th className="py-2 px-4 font-bold">{isEn ? "Type" : "Tipo"}</th>
+              <th className="py-2 px-4 font-bold">{isEn ? "Asset" : "Activo"}</th>
+              <th className="py-2 px-4 font-bold">{isEn ? "Amount" : "Cantidad"}</th>
+              <th className="py-2 px-4 font-bold">{isEn ? "Price" : "Precio"}</th>
+              <th className="py-2 px-4 font-bold">{isEn ? "Platform" : "Plataforma"}</th>
+              <th className="py-2 px-4 font-bold">{isEn ? "Date" : "Fecha"}</th>
             </tr>
           </thead>
           <tbody>
@@ -927,9 +1018,13 @@ export const TransactionHistoryWidget: React.FC<PortfolioWidgetSharedProps> = ()
                 <td colSpan={6} className="py-10 text-center">
                   <div className="flex flex-col items-center justify-center text-[#646E82] dark:text-gray-400">
                     <Layers className="w-7 h-7 mb-2 opacity-30" />
-                    <p className="text-xs font-semibold">No recent transactions found.</p>
+                    <p className="text-xs font-semibold">
+                      {isEn ? "No recent transactions found." : "No se encontraron transacciones recientes."}
+                    </p>
                     <p className="text-[11px] mt-1 opacity-75">
-                      Tus envíos físicos, operaciones y liquidaciones se registrarán aquí en tiempo real.
+                      {isEn
+                        ? "Your physical shipments, desk trades, and settlements will appear here in real time."
+                        : "Tus envíos físicos, operaciones y liquidaciones se registrarán aquí en tiempo real."}
                     </p>
                   </div>
                 </td>

@@ -4,6 +4,7 @@ import toast from "react-hot-toast";
 import { Headphones, MessageCircle, Phone, Send, Star, X } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
 import { useTheme } from "../context/ThemeContext";
+import { useLanguage } from "../context/LanguageContext";
 import { extractApiError } from "../services/httpClient";
 import { supportCrmApi, TicketCategory } from "../services/supportCrmApi";
 
@@ -12,6 +13,8 @@ type QuickMode = "support" | "feedback" | "crm";
 const GlobalFloatButtons: React.FC = () => {
   const { user, isAuthenticated } = useAuth();
   const { darkMode } = useTheme();
+  const { lang } = useLanguage();
+  const isEn = lang === "en";
 
   const [open, setOpen] = useState(false);
   const [mode, setMode] = useState<QuickMode>(isAuthenticated ? "support" : "crm");
@@ -41,17 +44,19 @@ const GlobalFloatButtons: React.FC = () => {
     try {
       if (mode === "support" && isAuthenticated) {
         const res = await supportCrmApi.createTicket({
-          subject: subject.trim() || "Soporte Rápido Desk",
+          subject: subject.trim() || (isEn ? "Quick Desk Support" : "Soporte Rápido Desk"),
           category,
           priority: "1",
           message: message.trim(),
           context_url: contextUrl,
         });
-        toast.success(`Ticket #${res.ticket_ref} creado en ${res.team}`);
+        toast.success(
+          isEn ? `Ticket #${res.ticket_ref} created in ${res.team}` : `Ticket #${res.ticket_ref} creado en ${res.team}`
+        );
       } else if (mode === "feedback") {
         const res = await supportCrmApi.submitFeedback({
           feedback_type: "suggestion",
-          subject: subject.trim() || "Quick Feedback",
+          subject: subject.trim() || (isEn ? "Quick Feedback" : "Feedback Rápido"),
           message: message.trim(),
           rating,
           context_url: contextUrl,
@@ -59,24 +64,30 @@ const GlobalFloatButtons: React.FC = () => {
           email: email.trim() || undefined,
           company: company.trim() || undefined,
         });
-        toast.success(`Feedback registrado (#${res.ticket_ref})`);
+        toast.success(isEn ? `Feedback recorded (#${res.ticket_ref})` : `Feedback registrado (#${res.ticket_ref})`);
       } else {
         const res = await supportCrmApi.submitCrmContact({
-          full_name: name.trim() || "Visitante HSO Trading",
+          full_name: name.trim() || (isEn ? "HSO Trading Visitor" : "Visitante HSO Trading"),
           email: email.trim(),
           company: company.trim() || undefined,
           counterparty_role: "buyer",
-          subject: subject.trim() || "Consulta Comercial HSO Trading",
+          subject: subject.trim() || (isEn ? "HSO Trading Commercial Inquiry" : "Consulta Comercial HSO Trading"),
           message: message.trim(),
           context_url: contextUrl,
         });
-        toast.success(`Consulta #${res.lead_id} enviada al CRM de HSO Trading`);
+        toast.success(
+          isEn
+            ? `Inquiry #${res.lead_id} sent to HSO Trading CRM`
+            : `Consulta #${res.lead_id} enviada al CRM de HSO Trading`
+        );
       }
       setSubject("");
       setMessage("");
       setOpen(false);
     } catch (err) {
-      toast.error(extractApiError(err, "No se pudo enviar tu solicitud."));
+      toast.error(
+        extractApiError(err, isEn ? "Could not submit your request." : "No se pudo enviar tu solicitud.")
+      );
     } finally {
       setSubmitting(false);
     }
@@ -90,12 +101,15 @@ const GlobalFloatButtons: React.FC = () => {
 
   return (
     <>
-      <div className="fixed bottom-5 right-5 flex flex-col items-center gap-3 z-[9990]" aria-label="Quick Contact Actions">
+      <div
+        className="fixed bottom-5 right-5 flex flex-col items-center gap-3 z-[9990]"
+        aria-label={isEn ? "Quick Contact Actions" : "Acciones de Contacto Rápido"}
+      >
         <button
           type="button"
           onClick={openModal}
-          aria-label="Soporte, Feedback y Contacto HSO Trading"
-          title="Soporte, Feedback y Contacto CRM"
+          aria-label={isEn ? "HSO Trading Support, Feedback & Contact" : "Soporte, Feedback y Contacto HSO Trading"}
+          title={isEn ? "Support, Feedback & CRM Contact" : "Soporte, Feedback y Contacto CRM"}
           className="hso-floating-circle hso-type-support cursor-pointer"
         >
           <Headphones className="w-5 h-5 text-white" />
@@ -114,7 +128,7 @@ const GlobalFloatButtons: React.FC = () => {
 
         <a
           href="tel:+18669545938"
-          aria-label="Llamar +1 (866) 954-5938"
+          aria-label={isEn ? "Call +1 (866) 954-5938" : "Llamar +1 (866) 954-5938"}
           title="+1 (866) 954-5938"
           className="hso-floating-circle hso-type-phone"
         >
@@ -142,8 +156,12 @@ const GlobalFloatButtons: React.FC = () => {
             >
               <div className="flex items-center justify-between mb-3">
                 <div>
-                  <h3 className="text-sm font-bold">HSO Trading — Asistencia Directa</h3>
-                  <p className="text-[11px] text-gray-400">Conectado en vivo con Odoo 19 CRM &amp; Helpdesk</p>
+                  <h3 className="text-sm font-bold">
+                    {isEn ? "HSO Trading — Direct Assistance" : "HSO Trading — Asistencia Directa"}
+                  </h3>
+                  <p className="text-[11px] text-gray-400">
+                    {isEn ? "Live link with Odoo 19 CRM & Helpdesk" : "Conectado en vivo con Odoo 19 CRM & Helpdesk"}
+                  </p>
                 </div>
                 <button
                   type="button"
@@ -163,7 +181,7 @@ const GlobalFloatButtons: React.FC = () => {
                       mode === "support" ? "bg-red-600 text-white" : ""
                     }`}
                   >
-                    Soporte
+                    {isEn ? "Support" : "Soporte"}
                   </button>
                 )}
                 <button
@@ -182,7 +200,7 @@ const GlobalFloatButtons: React.FC = () => {
                     mode === "crm" ? "bg-red-600 text-white" : ""
                   } ${!isAuthenticated ? "col-span-2" : ""}`}
                 >
-                  Contacto CRM
+                  {isEn ? "CRM Contact" : "Contacto CRM"}
                 </button>
               </div>
 
@@ -194,7 +212,7 @@ const GlobalFloatButtons: React.FC = () => {
                       required
                       value={name}
                       onChange={(e) => setName(e.target.value)}
-                      placeholder="Nombre *"
+                      placeholder={isEn ? "Name *" : "Nombre *"}
                       className={inputCls}
                     />
                     <input
@@ -214,10 +232,10 @@ const GlobalFloatButtons: React.FC = () => {
                     onChange={(e) => setCategory(e.target.value as TicketCategory)}
                     className={inputCls}
                   >
-                    <option value="question">Consulta Operativa</option>
-                    <option value="technical">Soporte Técnico</option>
-                    <option value="kyc">KYC / Compuertas</option>
-                    <option value="complaint">Incidencia</option>
+                    <option value="question">{isEn ? "Operations Inquiry" : "Consulta Operativa"}</option>
+                    <option value="technical">{isEn ? "Technical Support" : "Soporte Técnico"}</option>
+                    <option value="kyc">{isEn ? "KYC / Compliance Gates" : "KYC / Compuertas"}</option>
+                    <option value="complaint">{isEn ? "Incident" : "Incidencia"}</option>
                   </select>
                 )}
 
@@ -247,7 +265,7 @@ const GlobalFloatButtons: React.FC = () => {
                   minLength={3}
                   value={subject}
                   onChange={(e) => setSubject(e.target.value)}
-                  placeholder="Asunto *"
+                  placeholder={isEn ? "Subject *" : "Asunto *"}
                   className={inputCls}
                 />
 
@@ -257,7 +275,7 @@ const GlobalFloatButtons: React.FC = () => {
                   rows={3}
                   value={message}
                   onChange={(e) => setMessage(e.target.value)}
-                  placeholder="Escribe tu mensaje..."
+                  placeholder={isEn ? "Write your message..." : "Escribe tu mensaje..."}
                   className={inputCls}
                 />
 
@@ -267,7 +285,15 @@ const GlobalFloatButtons: React.FC = () => {
                   className="w-full py-2 px-4 rounded-xl bg-red-600 hover:bg-red-700 disabled:opacity-60 text-white text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
                 >
                   <Send className="w-3.5 h-3.5" />
-                  <span>{submitting ? "Enviando..." : "Enviar a HSO Trading"}</span>
+                  <span>
+                    {submitting
+                      ? isEn
+                        ? "Sending..."
+                        : "Enviando..."
+                      : isEn
+                        ? "Send to HSO Trading"
+                        : "Enviar a HSO Trading"}
+                  </span>
                 </button>
               </form>
             </motion.div>
