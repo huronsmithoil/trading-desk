@@ -338,14 +338,14 @@ const FuelTrackQuoteModal: React.FC<FuelTrackQuoteModalProps> = ({
                     </div>
                   </div>
 
-                  <div className="flex flex-wrap items-center justify-between gap-2 text-[10px] font-mono opacity-75 pt-1">
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-[10px] opacity-75 pt-1">
                     <span className="inline-flex items-center gap-1">
                       <ShieldCheck className="w-3.5 h-3.5 text-emerald-500" />
-                      SHA-256: {quote.integrity_hash.slice(0, 16)}&hellip;
+                      Actualizado: {new Date(quote.source_timestamp).toLocaleString()}
                     </span>
                     <span className="inline-flex items-center gap-1 text-emerald-600 dark:text-emerald-400 font-sans font-bold">
                       <CheckCircle2 className="w-3.5 h-3.5" />
-                      Precio FuelTrack Verificado
+                      Precio Verificado
                     </span>
                   </div>
                 </div>

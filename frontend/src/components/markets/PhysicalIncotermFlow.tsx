@@ -6,6 +6,7 @@ import {
   ArrowRight,
   CheckCircle2,
   ClipboardCheck,
+  Clock,
   Droplets,
   ExternalLink,
   FileCheck2,
@@ -16,9 +17,8 @@ import {
   Layers,
   Lock,
   MapPin,
-  Printer,
+  Search,
   Send,
-  ShieldCheck,
   X,
 } from "lucide-react";
 import toast from "react-hot-toast";
@@ -96,8 +96,11 @@ const TRANSPORT_OPTIONS: Array<{ value: IncotermTransportMode; label: string }> 
 
 const LOT_TIERS: Array<{ value: IncotermLotTier; label: string; qty: number }> = [
   { value: "truck_tanker", label: "Camión Cisterna (200 bbl)", qty: 200 },
+  { value: "jobber_fleet", label: "Flota Distribuidor (1,000 bbl)", qty: 1000 },
   { value: "pipeline_batch", label: "Lote Oleoducto (10,000 bbl)", qty: 10000 },
-  { value: "marine_cargo", label: "Cargamento Buque (50,000 bbl)", qty: 50000 },
+  { value: "barge_convoy", label: "Convoy Barcaza (30,000 bbl)", qty: 30000 },
+  { value: "marine_cargo", label: "Cargamento Buque MR (50,000 bbl)", qty: 50000 },
+  { value: "vlcc_cargo", label: "Supertanquero VLCC (2,000,000 bbl)", qty: 2000000 },
 ];
 
 const QUICK_DEST_CHIPS: string[] = [
@@ -159,118 +162,17 @@ function getIncotermRuleHelp(rule: IncotermRule): string {
   }
 }
 
-function buildQuoteCanvas(res: IncotermFullQuoteResponse): HTMLCanvasElement {
-  const q = res.quote;
-  const bd = (q.breakdown || {}) as Record<string, number>;
-  const dv = q.destination_valuation || {};
-  const cb = (dv.cost_breakdown_usd_bbl || {}) as Record<string, number>;
-  const canvas = document.createElement("canvas");
-  canvas.width = 1600;
-  canvas.height = 1080;
-  const ctx = canvas.getContext("2d")!;
-
-  ctx.fillStyle = "#F8FAFC";
-  ctx.fillRect(0, 0, 1600, 1080);
-
-  ctx.fillStyle = "#0D1D3A";
-  ctx.fillRect(0, 0, 1600, 128);
-  ctx.fillStyle = "#DC2626";
-  ctx.fillRect(0, 128, 1600, 6);
-
-  ctx.fillStyle = "#FFFFFF";
-  ctx.font = "bold 28px sans-serif";
-  ctx.fillText("HSO TRADING • COTIZACIÓN DE ENVÍO FÍSICO (PRECIO PROMEDIO REFERENCIAL)", 56, 56);
-  ctx.fillStyle = "#CBD5E1";
-  ctx.font = "17px monospace";
-  ctx.fillText(
-    `${res.symbol} · ${q.commodity_name} | Incoterm: ${q.incoterm} | ID: ${q.quote_id || "LIVE"} | ${q.timestamp || ""}`,
-    56,
-    96
-  );
-
-  const drawBox = (x: number, y: number, w: number, h: number, stroke = "#E2E8F0", fill = "#FFFFFF") => {
-    ctx.save();
-    ctx.beginPath();
-    ctx.roundRect(x, y, w, h, 16);
-    ctx.fillStyle = fill;
-    ctx.fill();
-    ctx.strokeStyle = stroke;
-    ctx.lineWidth = 2;
-    ctx.stroke();
-    ctx.restore();
-  };
-
-  drawBox(56, 168, 730, 190, "#10B981");
-  ctx.fillStyle = "#059669";
-  ctx.font = "bold 16px sans-serif";
-  ctx.fillText("PRECIO PROMEDIO UNITARIO ESTIMADO DE ENVÍO", 86, 208);
-  ctx.fillStyle = "#0D1D3A";
-  ctx.font = "bold 46px monospace";
-  ctx.fillText(
-    `$${res.average_estimated_unit_price.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 4 })} ${res.unit}`,
-    86,
-    272
-  );
-  ctx.fillStyle = "#475569";
-  ctx.font = "16px sans-serif";
-  ctx.fillText(
-    `Equiv: $${Number(q.prices?.usd_bbl ?? res.average_estimated_unit_bbl).toFixed(2)}/bbl · $${Number(q.prices?.usd_mt ?? res.average_estimated_unit_bbl * 7.33).toFixed(2)}/MT · $${Number(q.prices?.usd_gal ?? res.average_estimated_unit_bbl / 42).toFixed(4)}/gal`,
-    86,
-    322
-  );
-
-  drawBox(814, 168, 730, 190, "#DC2626");
-  ctx.fillStyle = "#DC2626";
-  ctx.font = "bold 16px sans-serif";
-  ctx.fillText(`TOTAL PROMEDIO ESTIMADO (${res.quantity.toLocaleString("en-US")} ${res.unit.replace("USD/", "")})`, 844, 208);
-  ctx.fillStyle = "#0D1D3A";
-  ctx.font = "bold 46px monospace";
-  ctx.fillText(`$${res.average_estimated_total_usd.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} USD`, 844, 272);
-  ctx.fillStyle = "#475569";
-  ctx.font = "16px sans-serif";
-  ctx.fillText(`Origen: ${q.origin_node_name || q.origin_refinery_or_basin || "Hub FuelTrack"} → ${q.zone_name}`, 844, 322);
-
-  drawBox(56, 386, 1488, 490, "#CBD5E1");
-  ctx.fillStyle = "#0D1D3A";
-  ctx.font = "bold 20px sans-serif";
-  ctx.fillText("DESGLOSE CUANTITATIVO DE LOGÍSTICA E INCOTERM 2020 (USD / BBL)", 86, 428);
-
-  const rows: Array<[string, string]> = [
-    ["Benchmark Base FuelTrack", `$${Number(bd.benchmark_base_usd_bbl || 0).toFixed(2)} /bbl`],
-    ["Diferencial Origen Pozo / Terminal", `$${Number(bd.origin_diff_usd_bbl || 0).toFixed(2)} /bbl`],
-    ["Recolección / Bombeo Oleoducto", `$${Number(bd.pipeline_gathering_usd_bbl || 0).toFixed(2)} /bbl`],
-    ["Muelle & Terminal Handling (Wharfage)", `$${Number(bd.wharfage_handling_usd_bbl || 0).toFixed(2)} /bbl`],
-    ["Flete de Transporte Efectivo a Destino", `+$${Number(bd.freight_transport_usd_bbl ?? cb.freight_transport_usd_bbl ?? 0).toFixed(2)} /bbl`],
-    ["Recargo Combustible (FSC FuelTrack)", `+$${Number(bd.fuel_surcharge_usd_bbl ?? cb.fuel_surcharge_usd_bbl ?? 0).toFixed(2)} /bbl`],
-    ["Tarifa Terminal de Destino", `+$${Number(bd.destination_terminal_usd_bbl ?? cb.destination_terminal_usd_bbl ?? 0).toFixed(2)} /bbl`],
-    ["Seguro de Tránsito & Merma API MPMS", `+$${Number((bd.cargo_insurance_usd_bbl || 0) + (bd.transit_shrinkage_usd_bbl || 0)).toFixed(2)} /bbl`],
-    ["Impuestos & Aranceles Jurisdicción Destino", `+$${Number(bd.total_taxes_usd_bbl ?? cb.total_taxes_usd_bbl ?? 0).toFixed(2)} /bbl`],
-    ["PRECIO PROMEDIO TOTAL ENTREGADO (INC-TAX)", `$${Number(bd.final_delivered_total_inc_tax_bbl ?? res.average_estimated_unit_bbl).toFixed(2)} /bbl`],
-  ];
-
-  rows.forEach(([label, val], i) => {
-    const ry = 472 + i * 38;
-    const last = i === rows.length - 1;
-    ctx.fillStyle = last ? "#059669" : "#334155";
-    ctx.font = last ? "bold 18px sans-serif" : "17px sans-serif";
-    ctx.fillText(label, 86, ry);
-    ctx.fillStyle = last ? "#059669" : "#0D1D3A";
-    ctx.font = "bold 18px monospace";
-    ctx.fillText(val, 1280, ry);
-  });
-
-  drawBox(56, 902, 1488, 134, "#0D1D3A", "#0D1D3A");
-  ctx.fillStyle = "#34D399";
-  ctx.font = "bold 16px sans-serif";
-  ctx.fillText("TRAZABILIDAD CRIPTOGRÁFICA SHA-256 & AVISO DE PRECIO PROMEDIO REFERENCIAL", 86, 938);
-  ctx.fillStyle = "#FFFFFF";
-  ctx.font = "15px monospace";
-  ctx.fillText(`SHA-256: ${res.integrity_hash}`, 86, 972);
-  ctx.fillStyle = "#CBD5E1";
-  ctx.font = "14px sans-serif";
-  ctx.fillText(res.disclaimer, 86, 1008);
-
-  return canvas;
+function facilitySupportsIncoterm(fac: IncotermOriginFacility, rule: IncotermRule): boolean {
+  if (Array.isArray(fac.supported_incoterms) && fac.supported_incoterms.length > 0) {
+    return fac.supported_incoterms.includes(rule.toUpperCase());
+  }
+  const nat = getFacilityNature(fac).code;
+  if (nat === rule) return true;
+  if (nat === "FOB" && ["FAS", "CFR", "CIF"].includes(rule)) return true;
+  if (nat === "EXW" && ["FCA", "DAP", "DDP"].includes(rule)) return true;
+  if (nat === "FCA" && ["CPT", "CIP", "DAP", "DDP"].includes(rule)) return true;
+  if (nat === "RACK" && ["FCA", "DAP", "DDP", "CPT", "CIP"].includes(rule)) return true;
+  return false;
 }
 
 const PhysicalIncotermFlow: React.FC<PhysicalIncotermFlowProps> = ({ asset, onSwitchToPapers }) => {
@@ -413,38 +315,74 @@ const PhysicalIncotermFlow: React.FC<PhysicalIncotermFlowProps> = ({ asset, onSw
     };
   }, [asset.api_gravity, asset.sulfur_pct, asset.symbol, asset.basin_hub, asset.name, assayData]);
 
-  // Group origins by producing state
+  // Count strictly compatible facilities per Incoterm rule
+  const incotermCounts = useMemo(() => {
+    const counts: Record<string, number> = {};
+    for (const q of QUICK_INCOTERMS) {
+      counts[q.code] = origins.filter((fac) => facilitySupportsIncoterm(fac, q.code)).length;
+    }
+    for (const g of ALL_INCOTERMS) {
+      for (const it of g.items) {
+        if (counts[it.value] === undefined) {
+          counts[it.value] = origins.filter((fac) => facilitySupportsIncoterm(fac, it.value)).length;
+        }
+      }
+    }
+    return counts;
+  }, [origins]);
+
+  // Strictly filter origins to ONLY installations that genuinely support the selected Incoterm
+  const compatibleOrigins = useMemo(
+    () => origins.filter((fac) => facilitySupportsIncoterm(fac, incoterm)),
+    [origins, incoterm]
+  );
+
+  // Group strictly compatible origins by real producing state/region
   const stateGroups = useMemo(() => {
     const map = new Map<string, IncotermOriginFacility[]>();
-    for (const fac of origins) {
-      const st = fac.state || "United States";
+    for (const fac of compatibleOrigins) {
+      const st = fac.state || "Texas";
       const list = map.get(st) || [];
       list.push(fac);
       map.set(st, list);
     }
-    return Array.from(map.entries()).map(([state, facilities]) => {
-      const matches = facilities.filter((f) => {
-        const c = getFacilityNature(f).code;
-        return c === incoterm || (["CIF", "CFR"].includes(incoterm) && c === "FOB");
-      }).length;
-      return { state, facilities, matches };
-    });
-  }, [origins, incoterm]);
+    return Array.from(map.entries())
+      .map(([state, facilities]) => ({
+        state,
+        facilities,
+        matches: facilities.length,
+      }))
+      .sort((a, b) => b.facilities.length - a.facilities.length || a.state.localeCompare(b.state));
+  }, [compatibleOrigins]);
+
+  // Automatically reconcile selected state & refinery/wellhead whenever Incoterm or origins change
+  useEffect(() => {
+    if (!stateGroups.length) {
+      setSelectedState("");
+      setSelectedOriginId("");
+      return;
+    }
+    const existingGroup = stateGroups.find((g) => g.state === selectedState);
+    if (!existingGroup) {
+      const firstGroup = stateGroups[0];
+      setSelectedState(firstGroup.state);
+      setSelectedOriginId(firstGroup.facilities[0]?.id || "");
+      return;
+    }
+    if (!existingGroup.facilities.some((f) => f.id === selectedOriginId)) {
+      setSelectedOriginId(existingGroup.facilities[0]?.id || "");
+    }
+  }, [stateGroups, selectedState, selectedOriginId]);
 
   const activeStateFacilities = useMemo(() => {
     if (!selectedState) return [];
     const grp = stateGroups.find((g) => g.state === selectedState);
-    if (!grp) return [];
-    return [...grp.facilities].sort((a, b) => {
-      const ma = getFacilityNature(a).code === incoterm ? 1 : 0;
-      const mb = getFacilityNature(b).code === incoterm ? 1 : 0;
-      return mb - ma;
-    });
-  }, [stateGroups, selectedState, incoterm]);
+    return grp ? grp.facilities : [];
+  }, [stateGroups, selectedState]);
 
   const selectedFacility = useMemo(
-    () => origins.find((o) => o.id === selectedOriginId) || null,
-    [origins, selectedOriginId]
+    () => compatibleOrigins.find((o) => o.id === selectedOriginId) || null,
+    [compatibleOrigins, selectedOriginId]
   );
 
   const groupedDestinations = useMemo(() => {
@@ -488,13 +426,39 @@ const PhysicalIncotermFlow: React.FC<PhysicalIncotermFlowProps> = ({ asset, onSw
       }
 
       const useInco = overrides?.nextIncoterm ?? incoterm;
-      const useZone = overrides?.nextZoneId ?? zoneId;
+      const explicitZoneId = overrides?.nextZoneId;
+      const customDestTrim = (overrides?.nextDest ?? customDestination).trim();
+      const useCustomFlow = Boolean(overrides?.nextDest || customDestTrim);
+
+      let useZone = explicitZoneId ?? zoneId;
+      let nodeForZone = metadataNodes.find((n) => n.id === useZone);
+
+      if (useCustomFlow) {
+        if (explicitZoneId && nodeForZone) {
+          // Exact node ID passed from map/quick corridor
+        } else {
+          const destLow = customDestTrim.toLowerCase();
+          const matchedNode = metadataNodes.find(
+            (n) =>
+              n.name.toLowerCase() === destLow ||
+              `${n.country} — ${n.name}`.toLowerCase() === destLow ||
+              n.country.toLowerCase() === destLow ||
+              (destLow.includes(",") && n.name.toLowerCase().includes(destLow.split(",")[0].trim()))
+          );
+          if (matchedNode) {
+            nodeForZone = matchedNode;
+            useZone = matchedNode.id;
+          } else {
+            nodeForZone = undefined;
+            useZone = explicitZoneId || "CUSTOM_DEST";
+          }
+        }
+      }
+
       const useMode = overrides?.nextMode ?? transportMode;
       const useOrig = overrides?.nextOriginId ?? selectedOriginId;
-      const nodeForZone = metadataNodes.find((n) => n.id === useZone);
       const useDest =
-        overrides?.nextDest ??
-        (customDestination.trim() || nodeForZone?.name || "Houston Ship Channel (Texas, USGC)");
+        customDestTrim || nodeForZone?.name || "Houston Ship Channel (Texas, USGC)";
 
       setQuoteError("");
       setLoadingQuote(true);
@@ -573,24 +537,29 @@ const PhysicalIncotermFlow: React.FC<PhysicalIncotermFlowProps> = ({ asset, onSw
 
   const handleMapSelect = (sel: MapDestinationSelection) => {
     setCustomDestination(sel.destinationName);
-    if (sel.zoneId && metadataNodes.some((n) => n.id === sel.zoneId)) {
-      setZoneId(sel.zoneId);
+    let resolvedZoneId = sel.zoneId;
+    const directNode = metadataNodes.find((n) => n.id === sel.zoneId);
+    if (directNode) {
+      setZoneId(directNode.id);
+      resolvedZoneId = directNode.id;
+    } else {
+      const targetToken = sel.destinationName.split(",")[0].trim().toLowerCase();
+      const matchedNode = metadataNodes.find(
+        (n) =>
+          n.country.toLowerCase() === targetToken ||
+          n.name.toLowerCase().includes(targetToken)
+      );
+      if (matchedNode) {
+        setZoneId(matchedNode.id);
+        resolvedZoneId = matchedNode.id;
+      }
     }
     setTransportMode(sel.suggestedMode);
     runCalculation({
       nextDest: sel.destinationName,
-      nextZoneId: sel.zoneId && metadataNodes.some((n) => n.id === sel.zoneId) ? sel.zoneId : zoneId,
+      nextZoneId: resolvedZoneId,
       nextMode: sel.suggestedMode,
     });
-  };
-
-  const handleDownloadPng = () => {
-    if (!quoteResult) return;
-    const canvas = buildQuoteCanvas(quoteResult);
-    const link = document.createElement("a");
-    link.download = `HSO_Cotizacion_Envio_${asset.symbol}_${quoteResult.quote.incoterm}.png`;
-    link.href = canvas.toDataURL("image/png");
-    link.click();
   };
 
   const [submittingOdooQuote, setSubmittingOdooQuote] = useState(false);
@@ -633,18 +602,6 @@ const PhysicalIncotermFlow: React.FC<PhysicalIncotermFlowProps> = ({ asset, onSw
     } finally {
       setSubmittingOdooQuote(false);
     }
-  };
-
-  const handlePrintPdf = () => {
-    if (!quoteResult) return;
-    const canvas = buildQuoteCanvas(quoteResult);
-    const dataUrl = canvas.toDataURL("image/png");
-    const win = window.open("", "_blank");
-    if (!win) return;
-    win.document.write(
-      `<!DOCTYPE html><html><head><title>Cotización HSO Trading - ${asset.symbol}</title><style>body{margin:0;padding:24px;background:#f8fafc;display:flex;justify-content:center}img{max-width:100%;height:auto;border-radius:12px}@media print{body{padding:0;background:#fff}}</style></head><body><img src="${dataUrl}" onload="window.print();" /></body></html>`
-    );
-    win.document.close();
   };
 
   if (!asset.is_physical_eligible) {
@@ -699,6 +656,10 @@ const PhysicalIncotermFlow: React.FC<PhysicalIncotermFlowProps> = ({ asset, onSw
   );
   const originSubtotal = baseVal + origDiff + pipeVal + dockVal + qualVal;
   const logisticsAdder = freightVal + fscVal + termVal + insVal + shrinkVal;
+  const routeMiles = num(lg.route_distance_miles ?? lg.geodetic_distance_miles ?? 420);
+  const routeKm =
+    num((lg as Record<string, unknown>).route_distance_km) ||
+    Math.round(routeMiles * 1.60934);
 
   const pdfUrl = getAssayPdfUrl({
     symbol: asset.symbol,
@@ -729,20 +690,22 @@ const PhysicalIncotermFlow: React.FC<PhysicalIncotermFlowProps> = ({ asset, onSw
 
   return (
     <div className="flex flex-col gap-4 w-full">
-      {/* Top Info Banner & Mode Switcher */}
+      {/* Clean HSO Top Header Strip (No FuelTrack visual styling) */}
       <div
-        className={`px-4 py-3 rounded-2xl border flex flex-wrap items-center justify-between gap-3 text-xs ${
+        className={`px-4 py-3.5 rounded-2xl border flex flex-wrap items-center justify-between gap-3 text-xs ${
           darkMode
-            ? "bg-emerald-500/10 border-emerald-500/30 text-emerald-200"
-            : "bg-emerald-50/90 border-emerald-200 text-emerald-950"
+            ? "bg-gray-800 border-gray-700 text-gray-200"
+            : "bg-white border-[#EAECEF] text-[#0D1D3A] shadow-[0_4px_16px_rgba(13,29,58,0.03)]"
         }`}
       >
         <div className="flex items-start gap-2.5">
-          <Info className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5" />
+          <div className="w-7 h-7 rounded-lg bg-[#0D1D3A]/8 dark:bg-red-600/15 text-[#0D1D3A] dark:text-red-400 flex items-center justify-center shrink-0">
+            <Info className="w-4 h-4" />
+          </div>
           <div>
-            <strong>Flujo FuelTrack Paso a Paso &amp; Precio Promedio de Envío:</strong> revisa el reporte referencial de
-            la refinería o puerto en el Paso 1, elige Incoterm e instalación en el Paso 2, define destino en el Paso 3 y desbloquea el{" "}
-            <strong>Precio Promedio Referencial + Mapa de Ruta</strong> al confirmar el Paso 4.
+            <strong>Simulador Referencial HSO &amp; Incoterms 2020:</strong> consulta las especificaciones técnicas de
+            referencia en el Paso 1, selecciona Incoterm e instalación compatible en el Paso 2, fija el destino en el Paso 3 y obtén el{" "}
+            <strong>Precio Promedio Referencial + Mapa de Ruta</strong> en el Paso 4.
           </div>
         </div>
         <div className="flex items-center gap-2 shrink-0">
@@ -751,8 +714,8 @@ const PhysicalIncotermFlow: React.FC<PhysicalIncotermFlowProps> = ({ asset, onSw
             onClick={() => openReportModal("pdf")}
             className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-xs font-bold cursor-pointer transition-colors ${
               darkMode
-                ? "bg-gray-900 border-gray-700 text-white hover:bg-gray-800"
-                : "bg-white border-emerald-300 text-[#0D1D3A] hover:bg-emerald-100/60"
+                ? "bg-gray-900 border-gray-700 text-white hover:bg-gray-700"
+                : "bg-slate-50 border-[#EAECEF] text-[#0D1D3A] hover:bg-slate-100"
             }`}
           >
             <FileText className="w-3.5 h-3.5 text-red-600" />
@@ -765,7 +728,7 @@ const PhysicalIncotermFlow: React.FC<PhysicalIncotermFlowProps> = ({ asset, onSw
               showAllSteps
                 ? "bg-[#0D1D3A] dark:bg-red-600 text-white border-transparent"
                 : darkMode
-                ? "bg-gray-900 border-gray-700 text-gray-200 hover:bg-gray-800"
+                ? "bg-gray-900 border-gray-700 text-gray-200 hover:bg-gray-700"
                 : "bg-white border-[#EAECEF] text-[#0D1D3A] hover:bg-slate-50"
             }`}
           >
@@ -959,29 +922,50 @@ const PhysicalIncotermFlow: React.FC<PhysicalIncotermFlowProps> = ({ asset, onSw
                 </span>
               </div>
 
-              {/* 2A. Quick Pills + Full Select */}
+              {/* 2A. Quick Pills with real Incoterm counts + Clean Select */}
               <div className="flex flex-wrap gap-1.5">
-                {QUICK_INCOTERMS.map((p) => (
-                  <button
-                    key={p.code}
-                    type="button"
-                    onClick={() => {
-                      setIncoterm(p.code);
-                      if (isQuoteUnlocked) {
-                        runCalculation({ nextIncoterm: p.code });
-                      }
-                    }}
-                    className={`px-2 py-1 rounded-lg text-[10px] font-bold border transition-colors cursor-pointer ${
-                      incoterm === p.code
-                        ? "bg-red-600 text-white border-red-600"
-                        : darkMode
-                        ? "bg-gray-900 border-gray-700 text-gray-300 hover:border-red-500/40"
-                        : "bg-slate-50 border-slate-200 text-[#0D1D3A] hover:border-red-300"
-                    }`}
-                  >
-                    {p.label}
-                  </button>
-                ))}
+                {QUICK_INCOTERMS.map((p) => {
+                  const cnt = incotermCounts[p.code] ?? 0;
+                  const disabled = origins.length > 0 && cnt === 0;
+                  return (
+                    <button
+                      key={p.code}
+                      type="button"
+                      onClick={() => {
+                        setIncoterm(p.code);
+                        if (isQuoteUnlocked && cnt > 0) {
+                          runCalculation({ nextIncoterm: p.code });
+                        }
+                      }}
+                      className={`px-2.5 py-1.5 rounded-lg text-[10px] font-bold border transition-colors cursor-pointer flex items-center gap-1.5 ${
+                        incoterm === p.code
+                          ? "bg-[#0D1D3A] dark:bg-red-600 text-white border-transparent shadow-2xs"
+                          : disabled
+                          ? darkMode
+                            ? "bg-gray-900/40 border-gray-800 text-gray-500 opacity-60"
+                            : "bg-slate-100 border-slate-200 text-slate-400 opacity-70"
+                          : darkMode
+                          ? "bg-gray-900 border-gray-700 text-gray-200 hover:border-red-500/40"
+                          : "bg-white border-[#EAECEF] text-[#0D1D3A] hover:border-red-300"
+                      }`}
+                    >
+                      <span>{p.label}</span>
+                      {origins.length > 0 && (
+                        <span
+                          className={`px-1.5 py-0.2 rounded text-[9px] tabular-nums ${
+                            incoterm === p.code
+                              ? "bg-white/20 text-white"
+                              : cnt > 0
+                              ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300"
+                              : "bg-slate-200/70 dark:bg-gray-800 text-slate-500"
+                          }`}
+                        >
+                          {cnt}
+                        </span>
+                      )}
+                    </button>
+                  );
+                })}
               </div>
 
               <select
@@ -989,32 +973,56 @@ const PhysicalIncotermFlow: React.FC<PhysicalIncotermFlowProps> = ({ asset, onSw
                 onChange={(e) => {
                   const next = e.target.value as IncotermRule;
                   setIncoterm(next);
-                  if (isQuoteUnlocked) {
+                  if (isQuoteUnlocked && (incotermCounts[next] ?? 0) > 0) {
                     runCalculation({ nextIncoterm: next });
                   }
                 }}
-                className={`w-full px-3 py-2 text-xs font-bold rounded-xl border ${
-                  darkMode ? "bg-gray-900 border-gray-700 text-white" : "bg-slate-50 border-slate-200 text-[#0D1D3A]"
+                className={`w-full px-3.5 py-2.5 text-xs font-bold rounded-xl border focus:outline-none focus:ring-2 focus:ring-red-500/30 ${
+                  darkMode ? "bg-gray-900 border-gray-700 text-white" : "bg-slate-50/90 border-[#EAECEF] text-[#0D1D3A]"
                 }`}
               >
                 {ALL_INCOTERMS.map((g) => (
                   <optgroup key={g.group} label={g.group}>
                     {g.items.map((opt) => (
                       <option key={opt.value} value={opt.value}>
-                        {opt.label}
+                        {opt.label} ({incotermCounts[opt.value] ?? 0})
                       </option>
                     ))}
                   </optgroup>
                 ))}
               </select>
 
-              {/* 2B. Producing State Selector */}
+              {/* 2B. Strictly Filtered Producing States for active Incoterm */}
               <div>
                 <div className={`text-[10px] font-bold uppercase mb-1.5 ${darkMode ? "text-gray-400" : "text-[#646E82]"}`}>
-                  2B. Estado Productor para Entrega {incoterm} ({stateGroups.length} disponibles)
+                  2B. Estados Compatibles para Entrega {incoterm} ({stateGroups.length} disponibles · {compatibleOrigins.length} puntos)
                 </div>
                 {loadingOrigins ? (
                   <div className="h-9 rounded-xl hso-skeleton" />
+                ) : stateGroups.length === 0 ? (
+                  <div
+                    className={`p-3 rounded-xl border text-[11px] space-y-2 ${
+                      darkMode
+                        ? "bg-amber-500/10 border-amber-500/30 text-amber-200"
+                        : "bg-amber-50 border-amber-200 text-amber-950"
+                    }`}
+                  >
+                    <div>
+                      Ninguna instalación de <strong>{asset.symbol}</strong> opera bajo <strong>{incoterm}</strong>. Selecciona una regla habilitada para este origen:
+                    </div>
+                    <div className="flex flex-wrap gap-1.5">
+                      {QUICK_INCOTERMS.filter((q) => (incotermCounts[q.code] ?? 0) > 0).map((q) => (
+                        <button
+                          key={q.code}
+                          type="button"
+                          onClick={() => setIncoterm(q.code)}
+                          className="px-2 py-1 rounded-lg bg-[#0D1D3A] dark:bg-red-600 text-white text-[10px] font-bold cursor-pointer"
+                        >
+                          Cambiar a {q.code} ({incotermCounts[q.code]})
+                        </button>
+                      ))}
+                    </div>
+                  </div>
                 ) : (
                   <div className="flex flex-wrap gap-1.5">
                     {stateGroups.map((g) => (
@@ -1027,39 +1035,28 @@ const PhysicalIncotermFlow: React.FC<PhysicalIncotermFlowProps> = ({ asset, onSw
                             setSelectedOriginId(g.facilities[0].id);
                           }
                         }}
-                        className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold border flex items-center gap-1 cursor-pointer ${
+                        className={`px-2.5 py-1.5 rounded-lg text-[11px] font-bold border flex items-center gap-1.5 cursor-pointer transition-colors ${
                           selectedState === g.state
-                            ? "border-emerald-600 bg-emerald-500/12 text-emerald-700 dark:text-emerald-300"
+                            ? "bg-[#0D1D3A] dark:bg-red-600 border-transparent text-white shadow-2xs"
                             : darkMode
-                            ? "border-gray-700 bg-gray-900 text-gray-300 hover:border-emerald-500/40"
-                            : "border-slate-200 bg-slate-50 text-[#0D1D3A] hover:border-emerald-300"
+                            ? "border-gray-700 bg-gray-900 text-gray-200 hover:border-red-500/40"
+                            : "border-[#EAECEF] bg-slate-50 text-[#0D1D3A] hover:border-[#0D1D3A]/40"
                         }`}
                       >
-                        <MapPin className="w-3 h-3" />
+                        <MapPin className="w-3 h-3 shrink-0" />
                         <span>{g.state}</span>
-                        <span className="text-[10px] opacity-75">({g.facilities.length})</span>
+                        <span className="text-[10px] opacity-80">({g.facilities.length})</span>
                       </button>
                     ))}
                   </div>
                 )}
               </div>
 
-              {/* 2C. Prompt OR Facilities */}
-              {!selectedState ? (
-                <div
-                  className={`p-3.5 rounded-xl border border-dashed text-xs ${
-                    darkMode ? "bg-gray-900/40 border-gray-700 text-gray-300" : "bg-slate-50 border-slate-300 text-[#646E82]"
-                  }`}
-                >
-                  <div className={`font-bold mb-0.5 ${darkMode ? "text-white" : "text-[#0D1D3A]"}`}>
-                    Selecciona un Estado Productor arriba para {incoterm}
-                  </div>
-                  <div className="text-[11px]">{getIncotermRuleHelp(incoterm)}</div>
-                </div>
-              ) : (
-                <div className="space-y-1.5 max-h-48 overflow-y-auto pr-1 pagination-thin-scroll">
-                  <div className={`text-[10px] font-bold uppercase ${darkMode ? "text-emerald-400" : "text-emerald-700"}`}>
-                    2C. Refinerías, Terminales y Pozos en {selectedState} ({activeStateFacilities.length})
+              {/* 2C. Strictly Filtered Refineries, Wells & Ports in Selected State */}
+              {selectedState && activeStateFacilities.length > 0 ? (
+                <div className="space-y-1.5 max-h-52 overflow-y-auto pr-1 pagination-thin-scroll">
+                  <div className={`text-[10px] font-bold uppercase ${darkMode ? "text-gray-300" : "text-[#0D1D3A]"}`}>
+                    2C. Refinerías, Pozos y Terminales {incoterm} en {selectedState} ({activeStateFacilities.length})
                   </div>
                   {activeStateFacilities.map((fac) => {
                     const nat = getFacilityNature(fac);
@@ -1077,10 +1074,12 @@ const PhysicalIncotermFlow: React.FC<PhysicalIncotermFlowProps> = ({ asset, onSw
                         }}
                         className={`w-full text-left p-2.5 rounded-xl border transition-colors cursor-pointer flex items-center justify-between gap-2 ${
                           sel
-                            ? "border-emerald-600 bg-emerald-500/10"
+                            ? darkMode
+                              ? "border-red-500 bg-red-600/15"
+                              : "border-[#0D1D3A] bg-[#0D1D3A]/5"
                             : darkMode
                             ? "border-gray-700 bg-gray-900/50 hover:border-gray-600"
-                            : "border-[#EAECEF] bg-slate-50/70 hover:border-emerald-300"
+                            : "border-[#EAECEF] bg-slate-50/70 hover:border-[#0D1D3A]/35"
                         }`}
                       >
                         <div className="min-w-0">
@@ -1098,13 +1097,26 @@ const PhysicalIncotermFlow: React.FC<PhysicalIncotermFlowProps> = ({ asset, onSw
                             </div>
                           )}
                         </div>
-                        <span className="font-mono text-[11px] font-bold text-emerald-600 dark:text-emerald-400 shrink-0">
+                        <span className="font-mono text-[11px] font-bold text-[#0D1D3A] dark:text-red-300 shrink-0">
                           {diff >= 0 ? "+" : "-"}${Math.abs(diff).toFixed(2)}
                         </span>
                       </button>
                     );
                   })}
                 </div>
+              ) : (
+                stateGroups.length > 0 && (
+                  <div
+                    className={`p-3.5 rounded-xl border border-dashed text-xs ${
+                      darkMode ? "bg-gray-900/40 border-gray-700 text-gray-300" : "bg-slate-50 border-[#EAECEF] text-[#646E82]"
+                    }`}
+                  >
+                    <div className={`font-bold mb-0.5 ${darkMode ? "text-white" : "text-[#0D1D3A]"}`}>
+                      Selecciona un Estado Productor arriba para {incoterm}
+                    </div>
+                    <div className="text-[11px]">{getIncotermRuleHelp(incoterm)}</div>
+                  </div>
+                )
               )}
 
               {!showAllSteps && (
@@ -1138,15 +1150,30 @@ const PhysicalIncotermFlow: React.FC<PhysicalIncotermFlowProps> = ({ asset, onSw
                 Paso 3 · Destino ({metadataNodes.length || 196} Puertos) &amp; Transporte
               </h4>
 
-              <input
-                type="text"
-                value={zoneFilter}
-                onChange={(e) => setZoneFilter(e.target.value)}
-                placeholder="Filtrar estado, país o puerto (Texas, Rotterdam, Colombia...)"
-                className={`w-full px-3 py-1.5 text-xs rounded-xl border ${
-                  darkMode ? "bg-gray-900 border-gray-700 text-white" : "bg-slate-50 border-slate-200 text-[#0D1D3A]"
-                }`}
-              />
+              <div className="relative">
+                <Search className="w-3.5 h-3.5 text-[#646E82] dark:text-gray-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <input
+                  type="text"
+                  value={zoneFilter}
+                  onChange={(e) => setZoneFilter(e.target.value)}
+                  placeholder="Buscar puerto, país o estado (Texas, Rotterdam, Colombia...)"
+                  className={`w-full pl-9 pr-8 py-2.5 text-xs font-medium rounded-xl border transition-all focus:outline-none focus:ring-2 focus:ring-red-500/30 ${
+                    darkMode
+                      ? "bg-gray-900 border-gray-700 text-white placeholder:text-gray-500"
+                      : "bg-slate-50/90 border-[#EAECEF] text-[#0D1D3A] placeholder:text-[#94A3B8] focus:bg-white"
+                  }`}
+                />
+                {zoneFilter.trim().length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setZoneFilter("")}
+                    aria-label="Limpiar filtro destino"
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 rounded-md text-gray-400 hover:text-red-500 cursor-pointer"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                )}
+              </div>
 
               <select
                 value={zoneId}
@@ -1154,8 +1181,8 @@ const PhysicalIncotermFlow: React.FC<PhysicalIncotermFlowProps> = ({ asset, onSw
                   setCustomDestination("");
                   setZoneId(e.target.value);
                 }}
-                className={`w-full px-3 py-2 text-xs font-semibold rounded-xl border ${
-                  darkMode ? "bg-gray-900 border-gray-700 text-white" : "bg-slate-50 border-slate-200 text-[#0D1D3A]"
+                className={`w-full px-3.5 py-2.5 text-xs font-semibold rounded-xl border focus:outline-none focus:ring-2 focus:ring-red-500/30 ${
+                  darkMode ? "bg-gray-900 border-gray-700 text-white" : "bg-slate-50/90 border-[#EAECEF] text-[#0D1D3A]"
                 }`}
               >
                 {Object.entries(groupedDestinations).map(([region, nodes]) => (
@@ -1314,7 +1341,7 @@ const PhysicalIncotermFlow: React.FC<PhysicalIncotermFlowProps> = ({ asset, onSw
                     <span className={`block text-[10px] ${darkMode ? "text-gray-400" : "text-[#646E82]"}`}>
                       Transporte &amp; Lote:
                     </span>
-                    <strong className="line-clamp-1">{resolvedLotText}</strong>
+                    <strong className="line-clamp-1">{`${resolvedModeText} · ${resolvedLotText}`}</strong>
                   </div>
                 </div>
                 <div className={`pt-2 border-t text-[10px] flex justify-between ${darkMode ? "border-gray-700 text-gray-400" : "border-slate-200 text-[#646E82]"}`}>
@@ -1389,7 +1416,7 @@ const PhysicalIncotermFlow: React.FC<PhysicalIncotermFlowProps> = ({ asset, onSw
                 steps={[
                   "Referencia de Calidad",
                   "Mapa Cartográfico & Flete",
-                  "Precio Promedio & SHA-256",
+                  "Cálculo de Precio Promedio",
                 ]}
                 activeStep={loadingPhase}
               />
@@ -1527,21 +1554,27 @@ const PhysicalIncotermFlow: React.FC<PhysicalIncotermFlowProps> = ({ asset, onSw
                 className="flex flex-col gap-4"
               >
                 <InteractiveFreightMap
-                  originLat={dv.origin?.lat ?? 35.985}
-                  originLon={dv.origin?.lon ?? -96.767}
+                  originLat={dv.origin?.lat ?? selectedFacility?.lat ?? 35.985}
+                  originLon={dv.origin?.lon ?? selectedFacility?.lon ?? -96.767}
                   destLat={dv.destination?.lat ?? selectedZoneNode?.lat ?? 29.7604}
                   destLon={dv.destination?.lon ?? selectedZoneNode?.lon ?? -95.3698}
                   originName={q?.origin_node_name || q?.origin_refinery_or_basin || asset.basin_hub || "Primary Hub"}
                   destName={dv.destination?.resolved_name || q?.zone_name || selectedZoneNode?.name || "Houston, TX"}
-                  originCountryOrState={selectedState}
-                  destCountryOrState={dv.destination?.country || q?.zone_country}
+                  originCountryOrState={[selectedFacility?.state, selectedFacility?.country, selectedState].filter(Boolean).join(", ")}
+                  destCountryOrState={
+                    dv.destination?.country ||
+                    q?.zone_country ||
+                    (!customDestination.trim() ? selectedZoneNode?.country : undefined) ||
+                    ""
+                  }
                   incoterm={q?.incoterm || incoterm}
                   transportMode={lg.transport_mode || transportMode}
                   transportModeLabel={lg.transport_mode_label || "Auto / Pipeline"}
-                  distanceMiles={num(lg.route_distance_miles ?? lg.geodetic_distance_miles ?? 420)}
-                  distanceKm={num(lg.geodetic_distance_km ?? q?.distance_km ?? 675)}
+                  distanceMiles={routeMiles}
+                  distanceKm={routeKm}
                   transitTime={lg.transit_time_estimated || "Referencial"}
                   landedPriceBbl={finalBbl || undefined}
+                  activeZoneId={q?.zone_id || zoneId}
                   onSelectDestination={handleMapSelect}
                 />
 
@@ -1557,26 +1590,6 @@ const PhysicalIncotermFlow: React.FC<PhysicalIncotermFlowProps> = ({ asset, onSw
                         <span>Precio Promedio Estimado de Envío (Referencial · {q.incoterm})</span>
                       </span>
                       <div className="flex flex-wrap items-center gap-2">
-                        <button
-                          type="button"
-                          onClick={handleDownloadPng}
-                          className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border text-[11px] font-bold cursor-pointer transition-colors ${
-                            darkMode ? "border-gray-700 text-gray-200 hover:bg-gray-700" : "border-[#EAECEF] text-[#0D1D3A] hover:bg-slate-50"
-                          }`}
-                        >
-                          <FileDown className="w-3.5 h-3.5 text-red-600" />
-                          <span>PNG</span>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={handlePrintPdf}
-                          className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border text-[11px] font-bold cursor-pointer transition-colors ${
-                            darkMode ? "border-gray-700 text-gray-200 hover:bg-gray-700" : "border-[#EAECEF] text-[#0D1D3A] hover:bg-slate-50"
-                          }`}
-                        >
-                          <Printer className="w-3.5 h-3.5 text-[#0D1D3A] dark:text-gray-200" />
-                          <span>Imprimir / PDF</span>
-                        </button>
                         <button
                           type="button"
                           disabled={submittingOdooQuote}
@@ -1701,9 +1714,11 @@ const PhysicalIncotermFlow: React.FC<PhysicalIncotermFlowProps> = ({ asset, onSw
                           <strong>Marco Regulatorio:</strong> {lg.regulatory_basis}
                         </div>
                       )}
-                      <div className="flex items-center gap-1.5 font-mono text-[10px]">
-                        <ShieldCheck className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
-                        <span>SHA-256: {quoteResult.integrity_hash}</span>
+                      <div className="flex items-center gap-1.5 text-[10px]">
+                        <Clock className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
+                        <span>
+                          Actualizado: {new Date(quoteResult.quote.timestamp || asset.source_timestamp).toLocaleString()}
+                        </span>
                       </div>
                     </div>
                   </div>
@@ -1894,8 +1909,8 @@ const PhysicalIncotermFlow: React.FC<PhysicalIncotermFlowProps> = ({ asset, onSw
                     }
                     steps={
                       isReportEn
-                        ? ["Refinery / Port", "Tech Standards", "SHA-256 Hash"]
-                        : ["Refinería / Puerto", "Normas Técnicas", "Hash SHA-256"]
+                        ? ["Refinery / Port", "Tech Standards", "Live Timestamp"]
+                        : ["Refinería / Puerto", "Normas Técnicas", "Actualización en Vivo"]
                     }
                     activeStep={1}
                   />

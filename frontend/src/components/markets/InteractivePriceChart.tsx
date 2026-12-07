@@ -16,12 +16,14 @@ import { LiveCandleTick, OhlcvPoint, Sox404Reference, formatMarketPrice } from "
 import { useTheme } from "../../context/ThemeContext";
 
 export type ChartViewMode = "candles" | "line";
+export type ChartZoomWindow = "1W" | "1M" | "3M" | "6M" | "1Y" | "ALL";
 
 interface InteractivePriceChartProps {
   points: OhlcvPoint[];
   loading: boolean;
   symbol?: string;
   timeframe?: string;
+  visibleWindow?: ChartZoomWindow;
   height?: number;
   heightClassName?: string;
   unit?: string;
@@ -30,6 +32,46 @@ interface InteractivePriceChartProps {
   sox404?: Sox404Reference | null;
   liveTick?: LiveCandleTick | null;
   defaultViewMode?: ChartViewMode;
+}
+
+const ZOOM_DAYS: Record<Exclude<ChartZoomWindow, "ALL">, number> = {
+  "1W": 7,
+  "1M": 30,
+  "3M": 90,
+  "6M": 180,
+  "1Y": 365,
+};
+
+function applyChartZoomWindow(chart: IChartApi, pts: OhlcvPoint[], win: ChartZoomWindow) {
+  if (!pts.length) return;
+  if (win === "ALL" || pts.length <= 2) {
+    chart.timeScale().fitContent();
+    return;
+  }
+  const days = ZOOM_DAYS[win] ?? 30;
+  const lastTime = pts[pts.length - 1].time;
+  const cutoff = lastTime - days * 86400;
+  const firstTime = pts[0].time;
+  if (cutoff <= firstTime) {
+    chart.timeScale().fitContent();
+    return;
+  }
+  const inWindow = pts.filter((p) => p.time >= cutoff).length;
+  try {
+    if (inWindow >= 4) {
+      chart.timeScale().setVisibleRange({
+        from: cutoff as UTCTimestamp,
+        to: lastTime as UTCTimestamp,
+      });
+    } else {
+      chart.timeScale().setVisibleLogicalRange({
+        from: Math.max(0, pts.length - Math.max(12, Math.min(30, pts.length))),
+        to: pts.length + 1,
+      });
+    }
+  } catch {
+    chart.timeScale().fitContent();
+  }
 }
 
 function calcSmaSeries(pts: OhlcvPoint[], period: number): Array<{ time: UTCTimestamp; value: number }> {
@@ -64,7 +106,8 @@ const InteractivePriceChart: React.FC<InteractivePriceChartProps> = ({
   points,
   loading,
   symbol,
-  timeframe = "1M",
+  timeframe = "ALL",
+  visibleWindow = "1M",
   height,
   heightClassName = "h-[46vh] min-h-[300px] max-h-[520px]",
   unit = "USD/bbl",
@@ -93,6 +136,11 @@ const InteractivePriceChart: React.FC<InteractivePriceChartProps> = ({
     }
     return Array.from(dedup.values()).sort((a, b) => a.time - b.time);
   }, [points]);
+
+  const basePointsRef = useRef<OhlcvPoint[]>(basePoints);
+  basePointsRef.current = basePoints;
+  const visibleWindowRef = useRef<ChartZoomWindow>(visibleWindow);
+  visibleWindowRef.current = visibleWindow;
 
   // Initialize & populate TradingView Lightweight Charts canvas with authentic historical OHLC
   useEffect(() => {
@@ -227,7 +275,7 @@ const InteractivePriceChart: React.FC<InteractivePriceChartProps> = ({
       volSeriesRef.current = null;
     }
 
-    chart.timeScale().fitContent();
+    applyChartZoomWindow(chart, basePoints, visibleWindowRef.current);
 
     const pointMap = new Map<number, OhlcvPoint>();
     for (const p of basePoints) pointMap.set(p.time, p);
@@ -260,6 +308,12 @@ const InteractivePriceChart: React.FC<InteractivePriceChartProps> = ({
       chartRef.current = null;
     };
   }, [basePoints, loading, darkMode, unit, viewMode, showEma, showSma, showVol, accentPositive]);
+
+  // Smoothly update zoom window (default 1M over ALL data) without recreating canvas
+  useEffect(() => {
+    if (!chartRef.current || !basePointsRef.current.length || loading) return;
+    applyChartZoomWindow(chartRef.current, basePointsRef.current, visibleWindow);
+  }, [visibleWindow, symbol, loading]);
 
   // Smooth real-time update() on live SSE ticks without recreating canvas
   useEffect(() => {
@@ -415,7 +469,9 @@ const InteractivePriceChart: React.FC<InteractivePriceChartProps> = ({
             }`}
           >
             <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
-            <span>Histórico FuelTrack &bull; {timeframe}</span>
+            <span>
+              Histórico Completo ({timeframe}) &bull; Zoom {visibleWindow}
+            </span>
           </span>
         </div>
       </div>

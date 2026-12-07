@@ -789,8 +789,8 @@ def render_referential_pdf(report: dict[str, Any]) -> bytes:
         [
             Paragraph(f"<b>{'Status:' if is_en else 'Estado:'}</b>", s_lbl),
             Paragraph(f"<font color='#92400E'><b>{_pdf_safe(report.get('validation_status'))}</b></font>", s_val),
-            Paragraph(f"<b>{'SHA-256 Hash:' if is_en else 'Hash SHA-256:'}</b>", s_lbl),
-            Paragraph(f"{_pdf_safe(str(report.get('assay_sha256', ''))[:24])}...", s_val),
+            Paragraph(f"<b>{'Last Feed Update:' if is_en else 'Última Actualización:'}</b>", s_lbl),
+            Paragraph(f"<b>{sample_dt}</b>", s_val),
         ],
     ]
     meta_tbl = Table(meta_rows, colWidths=[85, 199, 80, 180])
@@ -929,14 +929,13 @@ def render_referential_pdf(report: dict[str, Any]) -> bytes:
         ("RIGHTPADDING", (0, 0), (-1, -1), 6),
     ]))
 
-    sha_lbl = "REFERENTIAL INTEGRITY (SHA-256):" if is_en else "INTEGRIDAD REFERENCIAL (SHA-256):"
-    sha_bar = Paragraph(
-        f"<b>{sha_lbl}</b> <font face='Courier' color='#0D1D3A'>{_pdf_safe(report.get('assay_sha256'))}</font> | "
-        f"<b>FUELTRACK LIVE REFERENCE ENGINE ({datetime.now(timezone.utc).year})</b>",
-        ParagraphStyle("ShaBar", fontName="Helvetica", fontSize=6.3, leading=8, textColor=c_muted, alignment=1),
+    footer_bar = Paragraph(
+        f"<b>HSO TRADING — FUELTRACK LIVE REFERENCE ENGINE ({datetime.now(timezone.utc).year})</b> | "
+        f"{'Updated:' if is_en else 'Actualizado:'} <b>{sample_dt}</b> | Ref: <b>{batch_no}</b>",
+        ParagraphStyle("FooterBar", fontName="Helvetica", fontSize=6.5, leading=8.5, textColor=c_muted, alignment=1),
     )
 
-    story.append(KeepTogether([footer_tbl, Spacer(1, 5), sha_bar]))
+    story.append(KeepTogether([footer_tbl, Spacer(1, 5), footer_bar]))
     doc.build(story)
     pdf_bytes = buffer.getvalue()
     buffer.close()

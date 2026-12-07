@@ -90,15 +90,15 @@ const GlobalFloatButtons: React.FC = () => {
 
   return (
     <>
-      <div className="fixed bottom-5 right-5 flex flex-col items-end gap-3 z-[9990]" aria-label="Quick Contact Actions">
+      <div className="fixed bottom-5 right-5 flex flex-col items-center gap-3 z-[9990]" aria-label="Quick Contact Actions">
         <button
           type="button"
           onClick={openModal}
           aria-label="Soporte, Feedback y Contacto HSO Trading"
           title="Soporte, Feedback y Contacto CRM"
-          className="w-12 h-12 rounded-full bg-red-600 hover:bg-red-700 text-white shadow-lg flex items-center justify-center transition-transform hover:scale-105 cursor-pointer"
+          className="hso-floating-circle hso-type-support cursor-pointer"
         >
-          <Headphones className="w-5 h-5" />
+          <Headphones className="w-5 h-5 text-white" />
         </button>
 
         <a
@@ -109,7 +109,7 @@ const GlobalFloatButtons: React.FC = () => {
           title="Chat WhatsApp"
           className="hso-floating-circle hso-type-whatsapp"
         >
-          <MessageCircle className="w-6 h-6 text-white" />
+          <MessageCircle className="w-5 h-5 text-white" />
         </a>
 
         <a
@@ -118,7 +118,7 @@ const GlobalFloatButtons: React.FC = () => {
           title="+1 (866) 954-5938"
           className="hso-floating-circle hso-type-phone"
         >
-          <Phone className="w-6 h-6 text-white" />
+          <Phone className="w-5 h-5 text-white" />
         </a>
       </div>
 

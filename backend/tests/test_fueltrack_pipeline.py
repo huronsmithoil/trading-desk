@@ -1274,7 +1274,9 @@ def test_real_historical_candles_unified_200_and_quoting_engine() -> None:
 
             orig_r = tc.get("/api/quotes/incoterms/origins?symbol=FT-CRU-WTI-CUSH")
             assert orig_r.status_code == 200
-            assert len(orig_r.json()["available_origins"]) == 2
+            orig_list = orig_r.json()["available_origins"]
+            assert len(orig_list) >= 2
+            assert all("supported_incoterms" in o for o in orig_list)
 
             calc_r = tc.post(
                 "/api/quotes/incoterms/calculate",
@@ -1495,6 +1497,116 @@ def test_referential_reports_across_crude_gas_and_ngl() -> None:
             assert "Light Sweet Crude" in wti_en_pdf_txt
             assert "REFERENTIAL PHYSICOCHEMICAL PARAMETERS" in wti_en_pdf_txt
             assert "39.6° API" in wti_en_pdf_txt
+            assert "SHA-256" not in wti_en_pdf_txt
+            assert "SHA-256" not in ng_txt
+            assert "SHA-256" not in ng_en_txt
+            assert "2026-12-03 18:30 UTC" in wti_en_pdf_txt
+    finally:
+        reset_fueltrack_client(None)
+        reset_rate_limits()
+
+
+def test_origin_normalizer_incoterm_filters_and_geography() -> None:
+    """Verify geographic cleanup (no Sicily on WTI, no Texas on Brent) and strict ?incoterm= filtering."""
+    reset_rate_limits()
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        path = request.url.path
+        if path.endswith("/public/prices"):
+            return httpx.Response(200, json={"data": []})
+        if path.endswith("/logistics/physical-orders/sovereign-156"):
+            return httpx.Response(
+                200,
+                json={
+                    "data": [
+                        {
+                            "ft_code": "FT-CRU-WTI-CUSH",
+                            "name": "West Texas Intermediate Crude — Cushing Hub",
+                            "price": 81.83,
+                            "category": "Crude Oil",
+                            "api": 39.6,
+                            "sulfur_pct": 0.24,
+                            "basin_hub": "Cushing Hub, Oklahoma",
+                            "country": "United States",
+                            "unit": "USD/bbl",
+                        },
+                        {
+                            "ft_code": "FT-CRU-BRENT-NS",
+                            "name": "Dated North Sea Light Sweet — Sullom Voe",
+                            "price": 87.57,
+                            "category": "Crude Oil",
+                            "api": 38.3,
+                            "sulfur_pct": 0.37,
+                            "basin_hub": "North Sea / Sullom Voe Maritime Hub",
+                            "country": "United Kingdom",
+                            "unit": "USD/bbl",
+                        },
+                    ]
+                },
+            )
+        if path.endswith("/logistics/product-origins"):
+            prod = request.url.params.get("product_id", "")
+            if prod == "FT-CRU-WTI-CUSH":
+                # Simulate actual upstream bug: misattributed Louisiana state + leaked European ports
+                return httpx.Response(
+                    200,
+                    json={
+                        "available_origins": [
+                            {"id": "PRODUCT_ORIGIN", "name": "Primary Origin Hub: Cushing Hub, Oklahoma", "state": "Louisiana", "facility_type": "Primary Hub (FOB)"},
+                            {"id": "SHELL_PERNIS_ROTTERDAM", "name": "Port of Rotterdam (ARA)", "state": "Holanda Meridional", "facility_type": "Marine Port (FOB)"},
+                            {"id": "PORT_AUGUSTA_MED", "name": "Port of Augusta (Italy)", "state": "Sicilia", "facility_type": "Marine Port (FOB)"},
+                        ]
+                    },
+                )
+            if prod == "FT-CRU-BRENT-NS":
+                # Simulate upstream bug: North Sea labeled as Texas
+                return httpx.Response(
+                    200,
+                    json={
+                        "available_origins": [
+                            {"id": "PRODUCT_ORIGIN", "name": "Primary Origin Hub: North Sea / Sullom Voe Maritime Hub", "state": "Texas", "facility_type": "Primary Hub (FOB)"},
+                            {"id": "PORT_NORTH_SEA_SULLOM", "name": "North Sea Terminals", "state": "Scotland / Vestland", "facility_type": "Offshore Wellheads & Marine Terminal (EXW/FOB)", "modes": ["ocean_tanker", "pipeline"]},
+                        ]
+                    },
+                )
+            return httpx.Response(200, json={"available_origins": []})
+        return httpx.Response(404, json={})
+
+    client = _make_mock_client(handler)
+    reset_fueltrack_client(client)
+    try:
+        app = create_app()
+        with TestClient(app) as tc:
+            # 1. WTI all normalized origins: NO Sicilia/Rotterdam, PRODUCT_ORIGIN fixed to Oklahoma
+            wti_all = tc.get("/api/quotes/incoterms/origins?symbol=FT-CRU-WTI-CUSH").json()
+            ids_all = {o["id"] for o in wti_all["available_origins"]}
+            states_all = {o["state"] for o in wti_all["available_origins"]}
+            assert "SHELL_PERNIS_ROTTERDAM" not in ids_all
+            assert "PORT_AUGUSTA_MED" not in ids_all
+            assert "Sicilia" not in states_all
+            prim = next(o for o in wti_all["available_origins"] if o["id"] == "PRODUCT_ORIGIN")
+            assert prim["state"] == "Oklahoma"
+
+            # 2. Strict EXW filter on WTI: ONLY Wellheads (Texas Permian & Eagle Ford), NO Cushing FCA hub & NO Houston FOB dock
+            wti_exw = tc.get("/api/quotes/incoterms/origins?symbol=FT-CRU-WTI-CUSH&incoterm=EXW").json()
+            exw_ids = {o["id"] for o in wti_exw["available_origins"]}
+            assert "WELL_PERMIAN_MIDLAND" in exw_ids
+            assert "WELL_EAGLE_FORD_STX" in exw_ids
+            assert "HUB_CUSHING_OK" not in exw_ids
+            assert "PORT_HOUSTON_MEH" not in exw_ids
+
+            # 3. Strict FOB filter on WTI: ONLY marine export berths/ports, NO Permian wellhead & NO Cushing hub
+            wti_fob = tc.get("/api/quotes/incoterms/origins?symbol=FT-CRU-WTI-CUSH&incoterm=FOB").json()
+            fob_ids = {o["id"] for o in wti_fob["available_origins"]}
+            assert "PORT_HOUSTON_MEH" in fob_ids
+            assert "WELL_PERMIAN_MIDLAND" not in fob_ids
+            assert "HUB_CUSHING_OK" not in fob_ids
+
+            # 4. Brent North Sea: zero Texas leak
+            brent = tc.get("/api/quotes/incoterms/origins?symbol=FT-CRU-BRENT-NS").json()
+            brent_states = {o["state"] for o in brent["available_origins"]}
+            assert "Texas" not in brent_states
+            assert "Scotland / Norway" in brent_states
     finally:
         reset_fueltrack_client(None)
         reset_rate_limits()

@@ -17,6 +17,10 @@ from app.config import settings
 from app.db.database import get_db
 from app.db.models import User
 from app.integrations.fueltrack.client import get_fueltrack_client
+from app.integrations.fueltrack.origin_normalizer import (
+    MASTER_WELLS_PORTS_REFINERIES,
+    resolve_normalized_origins,
+)
 from app.integrations.fueltrack.report_builder import (
     build_referential_report,
     render_referential_pdf,
@@ -539,7 +543,14 @@ class IncotermFullQuoteRequest(BaseModel):
     dest_lon: Optional[float] = Field(default=None, ge=-180, le=180)
     incoterm: Literal["FOB", "FAS", "CFR", "CIF", "EXW", "FCA", "RACK", "CPT", "CIP", "DAP", "DDP"] = "FOB"
     transport_mode: Literal["auto", "truck", "pipeline", "marine_barge", "ocean_tanker"] = "auto"
-    lot_tier: Literal["truck_tanker", "pipeline_batch", "marine_cargo"] = "truck_tanker"
+    lot_tier: Literal[
+        "truck_tanker",
+        "jobber_fleet",
+        "pipeline_batch",
+        "barge_convoy",
+        "marine_cargo",
+        "vlcc_cargo",
+    ] = "truck_tanker"
     quantity: float = Field(default=1000.0, gt=0, le=10_000_000)
     preferred_origin_id: Optional[str] = Field(default=None, max_length=120)
 
@@ -579,8 +590,12 @@ def get_incoterms_global_metadata(request: Request) -> dict[str, Any]:
 
 
 @router.get("/incoterms/origins")
-def get_incoterm_commodity_origins(symbol: str, request: Request) -> dict[str, Any]:
-    """Return producing states, basins, refineries, pipelines, and wells for a physical commodity."""
+def get_incoterm_commodity_origins(
+    symbol: str,
+    request: Request,
+    incoterm: Optional[str] = None,
+) -> dict[str, Any]:
+    """Return strictly normalized producing states, basins, refineries, pipelines, and wells filtered by Incoterm."""
     client_ip = request.client.host if request.client else "unknown"
     if not check_rate_limit(f"quote_orig:{client_ip}", max_attempts=60, window_seconds=60):
         raise HTTPException(status_code=429, detail="Rate limit exceeded.", headers={"Retry-After": "60"})
@@ -590,15 +605,30 @@ def get_incoterm_commodity_origins(symbol: str, request: Request) -> dict[str, A
         raise HTTPException(status_code=400, detail="Invalid symbol format.")
 
     ft = get_fueltrack_client()
+    snapshot = ft.get_markets_snapshot()
+    items = snapshot.get("items") or []
+    asset = next((x for x in items if x["symbol"].upper() == clean_sym.upper()), None) or {
+        "symbol": clean_sym,
+        "name": clean_sym,
+    }
+
     raw = ft.get_product_origins(clean_sym)
-    origins = []
+    upstream_origins: list[dict[str, Any]] = []
     if isinstance(raw, dict) and isinstance(raw.get("available_origins"), list):
-        origins = raw["available_origins"]
+        upstream_origins = _scrub_upstream_obj(raw["available_origins"])
+
+    clean_origins, incoterm_summary = resolve_normalized_origins(
+        asset=asset,
+        upstream_origins=upstream_origins,
+        incoterm=incoterm,
+    )
 
     return {
         "status": "OK",
         "symbol": clean_sym,
-        "available_origins": _scrub_upstream_obj(origins),
+        "incoterm_filter": incoterm.strip().upper() if incoterm else None,
+        "supported_incoterms_summary": incoterm_summary,
+        "available_origins": clean_origins,
     }
 
 
@@ -652,7 +682,26 @@ def calculate_full_incoterm_quote(body: IncotermFullQuoteRequest, request: Reque
 
     scrubbed_quote = _scrub_upstream_obj(raw_resp["quote"])
     bd = scrubbed_quote.get("breakdown") if isinstance(scrubbed_quote.get("breakdown"), dict) else {}
-    dv = scrubbed_quote.get("destination_valuation") if isinstance(scrubbed_quote.get("destination_valuation"), dict) else {}
+    dv = scrubbed_quote.setdefault("destination_valuation", {})
+    if not isinstance(dv, dict):
+        dv = {}
+        scrubbed_quote["destination_valuation"] = dv
+
+    if body.preferred_origin_id and body.preferred_origin_id in MASTER_WELLS_PORTS_REFINERIES:
+        fac = MASTER_WELLS_PORTS_REFINERIES[body.preferred_origin_id]
+        orig_meta = dv.setdefault("origin", {})
+        if not isinstance(orig_meta, dict):
+            orig_meta = {}
+            dv["origin"] = orig_meta
+        if orig_meta.get("lat") is None or orig_meta.get("lon") is None:
+            orig_meta["lat"] = fac.get("lat")
+            orig_meta["lon"] = fac.get("lon")
+            orig_meta.setdefault("state", fac.get("state"))
+            orig_meta.setdefault("country", fac.get("country"))
+            orig_meta.setdefault("name", fac.get("name"))
+        if not scrubbed_quote.get("origin_node_name"):
+            scrubbed_quote["origin_node_name"] = fac.get("name")
+
     cb = dv.get("cost_breakdown_usd_bbl") if isinstance(dv.get("cost_breakdown_usd_bbl"), dict) else {}
 
     unit_bbl = float(
@@ -719,10 +768,14 @@ def _build_live_referential_report(
     origins: list[dict[str, Any]] = []
     try:
         raw_origins = ft.get_product_origins(asset["symbol"])
-        if isinstance(raw_origins, dict) and isinstance(raw_origins.get("available_origins"), list):
-            origins = _scrub_upstream_obj(raw_origins["available_origins"])
+        upstream_list = (
+            _scrub_upstream_obj(raw_origins["available_origins"])
+            if isinstance(raw_origins, dict) and isinstance(raw_origins.get("available_origins"), list)
+            else []
+        )
+        origins, _ = resolve_normalized_origins(asset=asset, upstream_origins=upstream_list)
     except Exception:
-        origins = []
+        origins, _ = resolve_normalized_origins(asset=asset, upstream_origins=[])
 
     return build_referential_report(
         asset=asset,

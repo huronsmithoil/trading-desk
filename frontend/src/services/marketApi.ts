@@ -202,7 +202,13 @@ export type IncotermRule =
   | "DDP";
 
 export type IncotermTransportMode = "auto" | "truck" | "pipeline" | "marine_barge" | "ocean_tanker";
-export type IncotermLotTier = "truck_tanker" | "pipeline_batch" | "marine_cargo";
+export type IncotermLotTier =
+  | "truck_tanker"
+  | "jobber_fleet"
+  | "pipeline_batch"
+  | "barge_convoy"
+  | "marine_cargo"
+  | "vlcc_cargo";
 
 export interface IncotermMetadataNode {
   id: string;
@@ -218,6 +224,7 @@ export interface IncotermOriginFacility {
   id: string;
   name: string;
   state?: string;
+  country?: string;
   city?: string;
   facility_type?: string;
   operator?: string;
@@ -226,6 +233,9 @@ export interface IncotermOriginFacility {
   lon?: number;
   fob_diff_usd_bbl?: number;
   estimated_freight_bbl?: number;
+  modes?: string[];
+  supported_incoterms?: string[];
+  is_primary_product_origin?: boolean;
 }
 
 export interface IncotermFullQuotePayload {
@@ -550,10 +560,15 @@ export async function fetchIncotermMetadata(): Promise<IncotermMetadataNode[]> {
   return resp.data?.nodes || [];
 }
 
-export async function fetchIncotermOrigins(symbol: string): Promise<IncotermOriginFacility[]> {
+export async function fetchIncotermOrigins(
+  symbol: string,
+  incoterm?: string
+): Promise<IncotermOriginFacility[]> {
+  const params: Record<string, string> = { symbol };
+  if (incoterm) params.incoterm = incoterm;
   const resp = await httpClient.get<{ status: string; available_origins: IncotermOriginFacility[] }>(
     "/quotes/incoterms/origins",
-    { params: { symbol } }
+    { params }
   );
   return resp.data?.available_origins || [];
 }
