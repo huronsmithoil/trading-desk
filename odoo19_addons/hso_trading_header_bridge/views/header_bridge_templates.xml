@@ -1,51 +1,40 @@
 <?xml version="1.0" encoding="utf-8"?>
 <odoo>
-    <template id="hso_header_auth_and_float_bridge" inherit_id="website.layout" name="HSO Trading Header Login/Dashboard &amp; Floating Buttons (Odoo 19)">
-        <!-- Inject responsive Phone + smart Login/Dashboard button into Odoo 19 header without touching page bodies -->
-        <xpath expr="//header//ul[@id='top_menu']" position="after">
-            <div id="hso-header-bridge-controls" class="hso-header-bridge-controls d-flex align-items-center ms-lg-3 gap-2">
-                <!-- Responsive Phone Link: full text >= 1150px, circular icon < 1150px -->
-                <a href="tel:+18669545938"
-                   class="hso-header-phone-link"
-                   aria-label="+1 (866) 954-5938"
-                   title="+1 (866) 954-5938">
-                    <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24"
-                         fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"
-                         stroke-linejoin="round" aria-hidden="true">
-                        <path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z"/>
-                    </svg>
-                    <span class="hso-header-phone-text">+1 (866) 954-5938</span>
-                </a>
-
-                <!-- Smart Login / Dashboard Switch Button (1:1 parity with LoginButton.tsx) -->
-                <a id="hso-smart-auth-btn"
-                   href="/desk/login"
-                   data-login-href="/desk/login"
-                   data-dashboard-href="/desk/home"
-                   class="hso-smart-auth-btn is-logged-out"
-                   aria-label="Log In">
-                    <span class="hso-auth-icon-login" aria-hidden="true">
-                        <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24"
-                             fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"
-                             stroke-linejoin="round">
-                            <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/>
-                            <circle cx="12" cy="7" r="4"/>
-                        </svg>
-                    </span>
-                    <span class="hso-auth-icon-dashboard d-none" aria-hidden="true">
-                        <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24"
-                             fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"
-                             stroke-linejoin="round">
-                            <rect x="3" y="3" width="18" height="18" rx="2" ry="2"/>
-                            <line x1="3" y1="9" x2="21" y2="9"/>
-                            <line x1="9" y1="21" x2="9" y2="9"/>
-                        </svg>
-                    </span>
-                    <span id="hso-smart-auth-label">LOG IN</span>
-                </a>
-            </div>
+    <template id="hso_header_auth_cta_bridge" inherit_id="website.placeholder_header_call_to_action" name="HSO Trading Header Login/Dashboard Button (Odoo 19)">
+        <xpath expr="." position="inside">
+            <li t-attf-class="#{_item_class}">
+                <div id="hso-header-bridge-controls" class="hso-header-bridge-controls d-flex align-items-center ms-lg-2 gap-2">
+                    <a id="hso-smart-auth-btn"
+                       href="/desk/login"
+                       data-login-href="/desk/login"
+                       data-dashboard-href="/desk/home"
+                       class="hso-smart-auth-btn is-logged-out"
+                       aria-label="Log In">
+                        <span class="hso-auth-icon-login" aria-hidden="true">
+                            <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24"
+                                 fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"
+                                 stroke-linejoin="round">
+                                <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/>
+                                <circle cx="12" cy="7" r="4"/>
+                            </svg>
+                        </span>
+                        <span class="hso-auth-icon-dashboard d-none" aria-hidden="true">
+                            <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24"
+                                 fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"
+                                 stroke-linejoin="round">
+                                <rect x="3" y="3" width="18" height="18" rx="2" ry="2"/>
+                                <line x1="3" y1="9" x2="21" y2="9"/>
+                                <line x1="9" y1="21" x2="9" y2="9"/>
+                            </svg>
+                        </span>
+                        <span id="hso-smart-auth-label">LOG IN</span>
+                    </a>
+                </div>
+            </li>
         </xpath>
+    </template>
 
+    <template id="hso_header_auth_and_float_bridge" inherit_id="website.layout" name="HSO Trading Floating Buttons (Odoo 19)">
         <!-- Global Floating WhatsApp & Phone Buttons (1:1 parity with GlobalFloatButtons.tsx) -->
         <xpath expr="//div[@id='wrapwrap']" position="inside">
             <div class="hso-global-float-stack" aria-label="Quick Contact Actions">

@@ -4,6 +4,7 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+import unicodedata
 from datetime import datetime, timedelta, timezone
 from typing import Any, Literal, Optional
 
@@ -537,7 +538,7 @@ def _scrub_upstream_obj(obj: Any) -> Any:
 
 class IncotermFullQuoteRequest(BaseModel):
     symbol: str = Field(min_length=1, max_length=80)
-    zone_id: str = Field(default="HOUSTON_USGC", max_length=80)
+    zone_id: Optional[str] = Field(default=None, max_length=80)
     destination: str = Field(default="Houston, Texas", max_length=160)
     dest_lat: Optional[float] = Field(default=None, ge=-90, le=90)
     dest_lon: Optional[float] = Field(default=None, ge=-180, le=180)
@@ -632,6 +633,85 @@ def get_incoterm_commodity_origins(
     }
 
 
+def _normalize_dest_text(text: str) -> str:
+    raw = unicodedata.normalize("NFKD", str(text or ""))
+    ascii_only = "".join(ch for ch in raw if not unicodedata.combining(ch))
+    return re.sub(r"\s+", " ", ascii_only).strip().lower()
+
+
+def _resolve_valid_fueltrack_zone_id(
+    ft: Any,
+    requested_zone_id: Optional[str],
+    destination: str,
+) -> Optional[str]:
+    """Validate requested zone_id against FuelTrack's official node catalog.
+
+    Prevents synthetic sentinel values such as 'CUSTOM_DEST' from triggering an upstream
+    HTTP 400. When the requested zone_id is empty or unknown, attempts to resolve the
+    best matching official FuelTrack node from the free-text destination; if none matches,
+    returns None so FuelTrack geocodes the custom destination using its default pricing hub.
+    """
+    raw_meta = ft.get_incoterms_metadata()
+    nodes: list[dict[str, Any]] = []
+    if isinstance(raw_meta, dict):
+        if isinstance(raw_meta.get("nodes_list"), list):
+            nodes = [n for n in raw_meta["nodes_list"] if isinstance(n, dict)]
+        elif isinstance(raw_meta.get("nodes"), dict):
+            nodes = [n for n in raw_meta["nodes"].values() if isinstance(n, dict)]
+
+    clean_req = (requested_zone_id or "").strip()
+    is_sentinel = not clean_req or clean_req.upper() in {"CUSTOM_DEST", "CUSTOM", "AUTO", "NONE"}
+
+    if not nodes:
+        return None if is_sentinel else clean_req
+
+    id_lookup: dict[str, str] = {}
+    for n in nodes:
+        nid = str(n.get("id") or "").strip()
+        if nid:
+            id_lookup[nid.upper()] = nid
+
+    if not is_sentinel and clean_req.upper() in id_lookup:
+        return id_lookup[clean_req.upper()]
+
+    dest_norm = _normalize_dest_text(destination)
+    if not dest_norm:
+        return None
+
+    primary_token = dest_norm.split(",")[0].strip()
+
+    # Pass 1: exact match on node id, name, or country
+    for n in nodes:
+        nid = str(n.get("id") or "").strip()
+        if not nid:
+            continue
+        n_id_norm = _normalize_dest_text(nid)
+        n_name_norm = _normalize_dest_text(str(n.get("name") or ""))
+        n_country_norm = _normalize_dest_text(str(n.get("country") or ""))
+        if dest_norm in {n_id_norm, n_name_norm, n_country_norm}:
+            return nid
+
+    # Pass 2: token / substring match on city or port name (e.g. "miami" -> US_STATE_FL / MIAMI_RACK)
+    if len(primary_token) >= 3:
+        candidates: list[tuple[int, str]] = []
+        for n in nodes:
+            nid = str(n.get("id") or "").strip()
+            if not nid:
+                continue
+            n_id_norm = _normalize_dest_text(nid)
+            n_name_norm = _normalize_dest_text(str(n.get("name") or ""))
+            n_country_norm = _normalize_dest_text(str(n.get("country") or ""))
+            if primary_token in n_name_norm or primary_token in n_id_norm:
+                candidates.append((0, nid))
+            elif primary_token in n_country_norm:
+                candidates.append((1, nid))
+        if candidates:
+            candidates.sort(key=lambda item: item[0])
+            return candidates[0][1]
+
+    return None
+
+
 @router.post("/incoterms/calculate")
 def calculate_full_incoterm_quote(body: IncotermFullQuoteRequest, request: Request) -> dict[str, Any]:
     """Run full FuelTrack Incoterm settlement, freight route geometry, and landed average quote."""
@@ -660,20 +740,27 @@ def calculate_full_incoterm_quote(body: IncotermFullQuoteRequest, request: Reque
             detail="La cotización física Incoterms aplica únicamente a corrientes Oil & Gas elegibles. Utiliza Cotización por Papers.",
         )
 
+    resolved_zone_id = _resolve_valid_fueltrack_zone_id(ft, body.zone_id, body.destination)
+
     payload: dict[str, Any] = {
         "commodity_id": asset["symbol"],
-        "zone_id": body.zone_id,
         "incoterm": body.incoterm,
         "destination": body.destination,
         "transport_mode": body.transport_mode,
         "lot_tier": body.lot_tier,
         "preferred_origin_id": body.preferred_origin_id,
     }
+    if resolved_zone_id:
+        payload["zone_id"] = resolved_zone_id
     if body.dest_lat is not None and body.dest_lon is not None:
         payload["dest_lat"] = body.dest_lat
         payload["dest_lon"] = body.dest_lon
 
     raw_resp = ft.calculate_incoterm_quote(payload)
+    if (not isinstance(raw_resp, dict) or not isinstance(raw_resp.get("quote"), dict)) and "zone_id" in payload:
+        fallback_payload = {k: v for k, v in payload.items() if k != "zone_id"}
+        raw_resp = ft.calculate_incoterm_quote(fallback_payload)
+
     if not isinstance(raw_resp, dict) or not isinstance(raw_resp.get("quote"), dict):
         raise HTTPException(
             status_code=503,

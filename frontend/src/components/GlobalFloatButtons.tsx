@@ -253,7 +253,7 @@ const GlobalFloatButtons: React.FC = () => {
 
                 <textarea
                   required
-                  minLength={4}
+                  minLength={5}
                   rows={3}
                   value={message}
                   onChange={(e) => setMessage(e.target.value)}

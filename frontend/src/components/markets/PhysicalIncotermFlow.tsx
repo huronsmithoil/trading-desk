@@ -430,7 +430,7 @@ const PhysicalIncotermFlow: React.FC<PhysicalIncotermFlowProps> = ({ asset, onSw
       const customDestTrim = (overrides?.nextDest ?? customDestination).trim();
       const useCustomFlow = Boolean(overrides?.nextDest || customDestTrim);
 
-      let useZone = explicitZoneId ?? zoneId;
+      let useZone: string | undefined = explicitZoneId ?? zoneId;
       let nodeForZone = metadataNodes.find((n) => n.id === useZone);
 
       if (useCustomFlow) {
@@ -438,19 +438,29 @@ const PhysicalIncotermFlow: React.FC<PhysicalIncotermFlowProps> = ({ asset, onSw
           // Exact node ID passed from map/quick corridor
         } else {
           const destLow = customDestTrim.toLowerCase();
-          const matchedNode = metadataNodes.find(
-            (n) =>
-              n.name.toLowerCase() === destLow ||
-              `${n.country} — ${n.name}`.toLowerCase() === destLow ||
-              n.country.toLowerCase() === destLow ||
-              (destLow.includes(",") && n.name.toLowerCase().includes(destLow.split(",")[0].trim()))
-          );
+          const primaryToken = destLow.split(",")[0].trim();
+          const matchedNode =
+            metadataNodes.find(
+              (n) =>
+                n.name.toLowerCase() === destLow ||
+                `${n.country} — ${n.name}`.toLowerCase() === destLow ||
+                n.country.toLowerCase() === destLow ||
+                n.id.toLowerCase() === destLow
+            ) ||
+            (primaryToken.length >= 3
+              ? metadataNodes.find(
+                  (n) =>
+                    n.name.toLowerCase().includes(primaryToken) ||
+                    n.id.toLowerCase().includes(primaryToken) ||
+                    n.country.toLowerCase().includes(primaryToken)
+                )
+              : undefined);
           if (matchedNode) {
             nodeForZone = matchedNode;
             useZone = matchedNode.id;
           } else {
             nodeForZone = undefined;
-            useZone = explicitZoneId || "CUSTOM_DEST";
+            useZone = explicitZoneId && explicitZoneId !== "CUSTOM_DEST" ? explicitZoneId : undefined;
           }
         }
       }
