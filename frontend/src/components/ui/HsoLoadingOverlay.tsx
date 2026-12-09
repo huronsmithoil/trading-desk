@@ -2,6 +2,7 @@ import React from "react";
 import { motion } from "framer-motion";
 import { Activity, Compass, ShieldCheck } from "lucide-react";
 import { useTheme } from "../../context/ThemeContext";
+import { useLanguage } from "../../context/LanguageContext";
 
 interface HsoLoadingOverlayProps {
   variant?: "fullscreen" | "panel";
@@ -11,10 +12,16 @@ interface HsoLoadingOverlayProps {
   activeStep?: number;
 }
 
-const DEFAULT_STEPS = [
+const DEFAULT_STEPS_ES = [
   "Conectando Datos de Mercado",
   "Calculando Ruta & Cartografía",
   "Preparando Resumen Logístico",
+];
+
+const DEFAULT_STEPS_EN = [
+  "Connecting Market Data",
+  "Calculating Route & Cartography",
+  "Preparing Logistics Summary",
 ];
 
 /**
@@ -23,12 +30,22 @@ const DEFAULT_STEPS = [
  */
 const HsoLoadingOverlay: React.FC<HsoLoadingOverlayProps> = ({
   variant = "panel",
-  title = "Procesando Flujo de Cotización FuelTrack",
-  subtitle = "Sincronizando tarifas logísticas, Incoterms 2020 y cartografía en tiempo real...",
-  steps = DEFAULT_STEPS,
+  title,
+  subtitle,
+  steps,
   activeStep = 1,
 }) => {
   const { darkMode } = useTheme();
+  const { lang } = useLanguage();
+  const isEn = lang === "en";
+  const resolvedTitle =
+    title ?? (isEn ? "Processing FuelTrack Quote Flow" : "Procesando Flujo de Cotización FuelTrack");
+  const resolvedSubtitle =
+    subtitle ??
+    (isEn
+      ? "Synchronizing logistics tariffs, Incoterms 2020 and real-time cartography..."
+      : "Sincronizando tarifas logísticas, Incoterms 2020 y cartografía en tiempo real...");
+  const resolvedSteps = steps ?? (isEn ? DEFAULT_STEPS_EN : DEFAULT_STEPS_ES);
   const isFull = variant === "fullscreen";
 
   return (
@@ -79,10 +96,10 @@ const HsoLoadingOverlay: React.FC<HsoLoadingOverlayProps> = ({
         </div>
 
         <h3 className={`text-base sm:text-lg font-extrabold ${darkMode ? "text-white" : "text-[#0D1D3A]"}`}>
-          {title}
+          {resolvedTitle}
         </h3>
         <p className={`text-xs mt-1.5 max-w-md mx-auto leading-relaxed ${darkMode ? "text-gray-400" : "text-[#646E82]"}`}>
-          {subtitle}
+          {resolvedSubtitle}
         </p>
 
         {/* Smooth Sweeping Progress Rail */}
@@ -101,7 +118,7 @@ const HsoLoadingOverlay: React.FC<HsoLoadingOverlayProps> = ({
 
         {/* Legible Telemetry Step Pills */}
         <div className="w-full grid grid-cols-1 sm:grid-cols-3 gap-2 text-[11px]">
-          {steps.map((label, idx) => {
+          {resolvedSteps.map((label, idx) => {
             const done = idx < activeStep;
             const current = idx === activeStep;
             return (

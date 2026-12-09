@@ -12,6 +12,7 @@ import {
   submitFuelTrackQuoteToOdoo,
 } from "../../services/marketApi";
 import { useTheme } from "../../context/ThemeContext";
+import { useLanguage } from "../../context/LanguageContext";
 
 interface FuelTrackQuoteModalProps {
   asset: MarketItem | null;
@@ -27,6 +28,8 @@ const FuelTrackQuoteModal: React.FC<FuelTrackQuoteModalProps> = ({
   onClose,
 }) => {
   const { darkMode } = useTheme();
+  const { lang } = useLanguage();
+  const isEn = lang === "en";
   const [marketMode, setMarketMode] = useState<"physical" | "digital">(initialMode);
   const [side, setSide] = useState<"buy" | "sell">("buy");
   const [quantity, setQuantity] = useState("1000");
@@ -65,9 +68,14 @@ const FuelTrackQuoteModal: React.FC<FuelTrackQuoteModalProps> = ({
         integrity_hash: quote.integrity_hash,
       });
       setSubmittedRef(res.quote_ref);
-      toast.success(`Cotización ${res.quote_ref} registrada en Odoo CRM`);
+      toast.success(
+        isEn ? `Quote ${res.quote_ref} logged in Odoo CRM` : `Cotización ${res.quote_ref} registrada en Odoo CRM`
+      );
     } catch (err) {
-      const msg = extractApiError(err, "No se pudo registrar la cotización en Odoo.");
+      const msg = extractApiError(
+        err,
+        isEn ? "Could not log quote in Odoo." : "No se pudo registrar la cotización en Odoo."
+      );
       setErrorMsg(msg);
       toast.error(msg);
     } finally {
@@ -79,7 +87,7 @@ const FuelTrackQuoteModal: React.FC<FuelTrackQuoteModalProps> = ({
     if (!asset) return;
     const qtyNum = Number(quantity);
     if (!Number.isFinite(qtyNum) || qtyNum <= 0) {
-      setErrorMsg("Ingresa una cantidad válida mayor a 0.");
+      setErrorMsg(isEn ? "Enter a valid quantity greater than 0." : "Ingresa una cantidad válida mayor a 0.");
       return;
     }
     setLoading(true);
@@ -95,7 +103,12 @@ const FuelTrackQuoteModal: React.FC<FuelTrackQuoteModalProps> = ({
       setQuote(res);
     } catch (err) {
       setQuote(null);
-      setErrorMsg(extractApiError(err, "No se pudo calcular la cotización en FuelTrack."));
+      setErrorMsg(
+        extractApiError(
+          err,
+          isEn ? "Could not compute quote in FuelTrack." : "No se pudo calcular la cotización en FuelTrack."
+        )
+      );
     } finally {
       setLoading(false);
     }
@@ -139,13 +152,15 @@ const FuelTrackQuoteModal: React.FC<FuelTrackQuoteModalProps> = ({
                 </div>
                 <div>
                   <div className="flex items-center gap-2">
-                    <h3 className="text-base font-bold">Motor de Cotización FuelTrack</h3>
+                    <h3 className="text-base font-bold">
+                      {isEn ? "FuelTrack Quote Engine" : "Motor de Cotización FuelTrack"}
+                    </h3>
                     <span className="text-[10px] font-mono font-bold px-2 py-0.5 rounded-md bg-red-600/10 text-red-600 dark:text-red-400">
                       {asset.symbol}
                     </span>
                   </div>
                   <p className={`text-xs truncate max-w-md ${darkMode ? "text-gray-400" : "text-[#646E82]"}`}>
-                    {asset.name} &bull; Estándar SOX 404 Bid/Ask en Vivo
+                    {asset.name} &bull; {isEn ? "SOX 404 Live Bid/Ask Standard" : "Estándar SOX 404 Bid/Ask en Vivo"}
                   </p>
                 </div>
               </div>
@@ -175,9 +190,13 @@ const FuelTrackQuoteModal: React.FC<FuelTrackQuoteModalProps> = ({
                 >
                   <Droplets className={`w-4 h-4 shrink-0 ${marketMode === "physical" ? "text-emerald-500" : "text-slate-400"}`} />
                   <div>
-                    <div className="text-xs font-bold">Mercado Físico</div>
+                    <div className="text-xs font-bold">{isEn ? "Physical Market" : "Mercado Físico"}</div>
                     <div className={`text-[10px] ${darkMode ? "text-gray-400" : "text-[#646E82]"}`}>
-                      {asset.is_physical_eligible ? "Oil & Gas + Incoterms" : "Solo disponible en Digital"}
+                      {asset.is_physical_eligible
+                        ? "Oil & Gas + Incoterms"
+                        : isEn
+                        ? "Available in Digital only"
+                        : "Solo disponible en Digital"}
                     </div>
                   </div>
                 </button>
@@ -195,9 +214,11 @@ const FuelTrackQuoteModal: React.FC<FuelTrackQuoteModalProps> = ({
                 >
                   <Layers className={`w-4 h-4 shrink-0 ${marketMode === "digital" ? "text-red-500" : "text-slate-400"}`} />
                   <div>
-                    <div className="text-xs font-bold">Mercado Digital (Paper)</div>
+                    <div className="text-xs font-bold">
+                      {isEn ? "Digital Market (Paper)" : "Mercado Digital (Paper)"}
+                    </div>
                     <div className={`text-[10px] ${darkMode ? "text-gray-400" : "text-[#646E82]"}`}>
-                      Cobertura / Contrato Indexado
+                      {isEn ? "Hedge / Indexed Contract" : "Cobertura / Contrato Indexado"}
                     </div>
                   </div>
                 </button>
@@ -207,13 +228,13 @@ const FuelTrackQuoteModal: React.FC<FuelTrackQuoteModalProps> = ({
               <div className={`grid grid-cols-1 ${marketMode === "physical" ? "sm:grid-cols-3" : "sm:grid-cols-2"} gap-3`}>
                 <div>
                   <label className="block text-[11px] font-bold uppercase tracking-wider mb-1 opacity-75">
-                    Operación
+                    {isEn ? "Operation" : "Operación"}
                   </label>
                   <div className={`grid grid-cols-2 p-1 rounded-xl border ${darkMode ? "bg-gray-800 border-gray-700" : "bg-slate-100 border-slate-200"}`}>
                     {(
                       [
-                        { key: "buy", label: "Compra (Ask)" },
-                        { key: "sell", label: "Venta (Bid)" },
+                        { key: "buy", label: isEn ? "Buy (Ask)" : "Compra (Ask)" },
+                        { key: "sell", label: isEn ? "Sell (Bid)" : "Venta (Bid)" },
                       ] as const
                     ).map((opt) => (
                       <button
@@ -238,7 +259,7 @@ const FuelTrackQuoteModal: React.FC<FuelTrackQuoteModalProps> = ({
 
                 <div>
                   <label className="block text-[11px] font-bold uppercase tracking-wider mb-1 opacity-75">
-                    Volumen ({asset.unit.replace("USD/", "")})
+                    {isEn ? "Volume" : "Volumen"} ({asset.unit.replace("USD/", "")})
                   </label>
                   <div className="flex gap-1.5">
                     <input
@@ -254,7 +275,7 @@ const FuelTrackQuoteModal: React.FC<FuelTrackQuoteModalProps> = ({
                     <button
                       type="button"
                       onClick={runPreview}
-                      title="Recalcular con precio vivo FuelTrack"
+                      title={isEn ? "Recalculate with live FuelTrack price" : "Recalcular con precio vivo FuelTrack"}
                       className={`px-2.5 rounded-xl border transition-colors cursor-pointer ${
                         darkMode ? "border-gray-700 hover:bg-gray-800" : "border-slate-200 hover:bg-slate-100"
                       }`}
@@ -324,10 +345,11 @@ const FuelTrackQuoteModal: React.FC<FuelTrackQuoteModalProps> = ({
                   <div className="flex items-center justify-between pt-2 border-t border-dashed border-slate-300 dark:border-gray-700">
                     <div>
                       <div className="text-[11px] font-semibold opacity-75">
-                        Nocional Total ({quote.quantity.toLocaleString("en-US")} &times; {formatMarketPrice(quote.executed_unit_price, quote.unit)})
+                        {isEn ? "Total Notional" : "Nocional Total"} ({quote.quantity.toLocaleString("en-US")} &times; {formatMarketPrice(quote.executed_unit_price, quote.unit)})
                       </div>
                       <div className="text-xs text-emerald-600 dark:text-emerald-400 font-medium mt-0.5">
-                        Spread SOX 404: {quote.spread_bps} bps &bull; {quote.incoterm ? `Incoterm ${quote.incoterm}` : "Liquidación Digital"}
+                        Spread SOX 404: {quote.spread_bps} bps &bull;{" "}
+                        {quote.incoterm ? `Incoterm ${quote.incoterm}` : isEn ? "Digital Settlement" : "Liquidación Digital"}
                       </div>
                     </div>
                     <div className="text-right">
@@ -341,11 +363,11 @@ const FuelTrackQuoteModal: React.FC<FuelTrackQuoteModalProps> = ({
                   <div className="flex flex-wrap items-center justify-between gap-2 text-[10px] opacity-75 pt-1">
                     <span className="inline-flex items-center gap-1">
                       <ShieldCheck className="w-3.5 h-3.5 text-emerald-500" />
-                      Actualizado: {new Date(quote.source_timestamp).toLocaleString()}
+                      {isEn ? "Updated:" : "Actualizado:"} {new Date(quote.source_timestamp).toLocaleString()}
                     </span>
                     <span className="inline-flex items-center gap-1 text-emerald-600 dark:text-emerald-400 font-sans font-bold">
                       <CheckCircle2 className="w-3.5 h-3.5" />
-                      Precio Verificado
+                      {isEn ? "Verified Price" : "Precio Verificado"}
                     </span>
                   </div>
                 </div>
@@ -357,7 +379,7 @@ const FuelTrackQuoteModal: React.FC<FuelTrackQuoteModalProps> = ({
                 {submittedRef && (
                   <span className="inline-flex items-center gap-1.5 font-bold text-emerald-600 dark:text-emerald-400">
                     <CheckCircle2 className="w-4 h-4" />
-                    Registrada en Odoo: {submittedRef}
+                    {isEn ? "Logged in Odoo:" : "Registrada en Odoo:"} {submittedRef}
                   </span>
                 )}
               </div>
@@ -371,7 +393,7 @@ const FuelTrackQuoteModal: React.FC<FuelTrackQuoteModalProps> = ({
                       : "border-slate-200 text-gray-700 hover:bg-slate-100"
                   }`}
                 >
-                  Cerrar
+                  {isEn ? "Close" : "Cerrar"}
                 </button>
                 <button
                   type="button"
@@ -380,7 +402,15 @@ const FuelTrackQuoteModal: React.FC<FuelTrackQuoteModalProps> = ({
                   className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-red-600 hover:bg-red-700 disabled:opacity-50 text-white text-xs font-bold cursor-pointer transition-colors"
                 >
                   <Send className="w-3.5 h-3.5" />
-                  <span>{submittingOdoo ? "Enviando a Odoo..." : "Registrar Cotización en Odoo"}</span>
+                  <span>
+                    {submittingOdoo
+                      ? isEn
+                        ? "Sending to Odoo..."
+                        : "Enviando a Odoo..."
+                      : isEn
+                        ? "Log Quote in Odoo"
+                        : "Registrar Cotización en Odoo"}
+                  </span>
                 </button>
               </div>
             </div>

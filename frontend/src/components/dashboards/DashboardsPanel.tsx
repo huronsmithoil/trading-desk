@@ -4,6 +4,7 @@ import { Move, RotateCcw, Settings, Trash2, X } from "lucide-react";
 import { DashboardSectionKey } from "../../layouts/DashboardLayout";
 import { MarketItem } from "../../services/marketApi";
 import { useTheme } from "../../context/ThemeContext";
+import { useLanguage } from "../../context/LanguageContext";
 import {
   ActiveOperationsWidget,
   BankingWidget,
@@ -25,13 +26,13 @@ const PREFS_STORAGE_KEY = "hso_dashboards_widgets_prefs";
 // Finance Tools (Finance Allocation & Fund Calculations) are intentionally disabled (belong to BaaS).
 const WIDGET_REGISTRY: Record<
   string,
-  { component: React.FC<DashboardWidgetSharedProps>; label: string }
+  { component: React.FC<DashboardWidgetSharedProps>; labelEs: string; labelEn: string }
 > = {
-  papers: { component: PapersAllocationWidget, label: "Papers Allocation" },
-  trading: { component: CommoditiesMarketsWidget, label: "Commodities Markets" },
-  bank: { component: BankingWidget, label: "Banking (BaaS)" },
-  due_diligence: { component: ComplianceStatusWidget, label: "Compliance Status" },
-  activity: { component: ActiveOperationsWidget, label: "Active Papers & P2P" },
+  papers: { component: PapersAllocationWidget, labelEs: "Distribución Papers", labelEn: "Papers Allocation" },
+  trading: { component: CommoditiesMarketsWidget, labelEs: "Mercados de Commodities", labelEn: "Commodities Markets" },
+  bank: { component: BankingWidget, labelEs: "Banca (BaaS)", labelEn: "Banking (BaaS)" },
+  due_diligence: { component: ComplianceStatusWidget, labelEs: "Estado de Cumplimiento", labelEn: "Compliance Status" },
+  activity: { component: ActiveOperationsWidget, labelEs: "Operaciones Activas & P2P", labelEn: "Active Operations & P2P" },
 };
 
 const DEFAULT_PREFS: DashboardWidgetPrefs = {
@@ -56,6 +57,8 @@ const DashboardsPanel: React.FC<DashboardsPanelProps> = ({
   onNavigateSection,
 }) => {
   const { darkMode } = useTheme();
+  const { lang } = useLanguage();
+  const isEn = lang === "en";
   const [preferences, setPreferences] = useState<DashboardWidgetPrefs>(DEFAULT_PREFS);
   const [isEditing, setIsEditing] = useState(false);
   const [draggedItem, setDraggedItem] = useState<string | null>(null);
@@ -166,10 +169,12 @@ const DashboardsPanel: React.FC<DashboardsPanelProps> = ({
         <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
           <div>
             <h2 className={`text-xl sm:text-2xl font-bold tracking-tight ${darkMode ? "text-white" : "text-[#0D1D3A]"}`}>
-              Dashboards
+              {isEn ? "Dashboards" : "Tableros"}
             </h2>
             <p className={`text-xs sm:text-sm mt-0.5 ${darkMode ? "text-gray-400" : "text-[#646E82]"}`}>
-              Your customizable hub for account-synced Papers allocation, live FuelTrack markets, and operations.
+              {isEn
+                ? "Your customizable hub for account-synced Papers allocation, live FuelTrack markets, and operations."
+                : "Tu centro personalizable de distribución Papers, mercados FuelTrack en vivo y operaciones."}
             </p>
           </div>
 
@@ -186,7 +191,7 @@ const DashboardsPanel: React.FC<DashboardsPanelProps> = ({
                 }`}
               >
                 <RotateCcw className="w-3.5 h-3.5" />
-                <span>Restaurar Predeterminado</span>
+                <span>{isEn ? "Reset Defaults" : "Restaurar Predeterminado"}</span>
               </button>
             )}
 
@@ -202,7 +207,15 @@ const DashboardsPanel: React.FC<DashboardsPanelProps> = ({
               }`}
             >
               {isEditing ? <X className="w-4 h-4" /> : <Settings className="w-4 h-4" />}
-              <span>{isEditing ? "Finish Editing" : "Customize"}</span>
+              <span>
+                {isEditing
+                  ? isEn
+                    ? "Finish Editing"
+                    : "Terminar Edición"
+                  : isEn
+                  ? "Customize"
+                  : "Personalizar"}
+              </span>
             </button>
           </div>
         </div>
@@ -222,9 +235,9 @@ const DashboardsPanel: React.FC<DashboardsPanelProps> = ({
               <div className="p-5 bg-slate-50/70 dark:bg-gray-900/40">
                 <div className="flex flex-wrap justify-between items-center gap-3 mb-4">
                   <h3 className={`text-sm font-bold ${darkMode ? "text-gray-200" : "text-[#0D1D3A]"}`}>
-                    Available Widgets{" "}
+                    {isEn ? "Available Widgets" : "Widgets Disponibles"}{" "}
                     <span className={`font-normal text-xs ${darkMode ? "text-gray-400" : "text-[#646E82]"}`}>
-                      (Drag to dashboard or click + Add)
+                      {isEn ? "(Drag to dashboard or click + Add)" : "(Arrastra al tablero o pulsa + Agregar)"}
                     </span>
                   </h3>
 
@@ -240,13 +253,13 @@ const DashboardsPanel: React.FC<DashboardsPanelProps> = ({
                     }`}
                   >
                     <Trash2 className="w-4 h-4" />
-                    <span>Drop here to remove</span>
+                    <span>{isEn ? "Drop here to remove" : "Soltar aquí para ocultar"}</span>
                   </div>
                 </div>
 
                 {inactiveWidgets.length === 0 ? (
                   <p className="text-xs text-[#646E82] dark:text-gray-400 py-4 text-center">
-                    All widgets are currently active.
+                    {isEn ? "All widgets are currently active." : "Todos los widgets están activos."}
                   </p>
                 ) : (
                   <div className="flex gap-4 overflow-x-auto pb-2 pagination-thin-scroll">
@@ -280,11 +293,11 @@ const DashboardsPanel: React.FC<DashboardsPanelProps> = ({
                               }}
                               className="absolute right-2 top-2 bg-red-600 hover:bg-red-700 text-white text-xs font-bold px-2.5 py-1 rounded-lg shadow cursor-pointer"
                             >
-                              + Add
+                              {isEn ? "+ Add" : "+ Agregar"}
                             </button>
                           </div>
                           <div className="absolute bottom-0 inset-x-0 bg-black/65 backdrop-blur-xs text-white text-xs p-1.5 text-center font-semibold pointer-events-none">
-                            {WIDGET_REGISTRY[key].label}
+                            {isEn ? WIDGET_REGISTRY[key].labelEn : WIDGET_REGISTRY[key].labelEs}
                           </div>
                         </div>
                       );
@@ -342,7 +355,7 @@ const DashboardsPanel: React.FC<DashboardsPanelProps> = ({
                 {isEditing && hoveredTarget === key && draggedItem !== key && (
                   <div className="absolute inset-0 z-40 rounded-2xl border-4 border-red-600 bg-red-600/15 pointer-events-none flex items-center justify-center">
                     <span className="bg-red-600 text-white font-bold py-1.5 px-3.5 rounded-full text-xs shadow">
-                      Swap Positions
+                      {isEn ? "Swap Positions" : "Intercambiar Posición"}
                     </span>
                   </div>
                 )}
@@ -358,7 +371,7 @@ const DashboardsPanel: React.FC<DashboardsPanelProps> = ({
                       });
                     }}
                     className="absolute -top-2.5 -right-2.5 z-40 bg-red-600 hover:bg-red-700 text-white p-1.5 rounded-full shadow-lg transition-transform hover:scale-110 cursor-pointer"
-                    title="Remove Widget"
+                    title={isEn ? "Remove Widget" : "Ocultar Widget"}
                   >
                     <X className="w-3.5 h-3.5" />
                   </button>
@@ -378,8 +391,10 @@ const DashboardsPanel: React.FC<DashboardsPanelProps> = ({
               }`}
             >
               <Settings className="w-10 h-10 mb-3 opacity-45" />
-              <p className="text-base font-bold">No widgets active</p>
-              <p className="text-xs mt-1">Click Customize to add widgets here.</p>
+              <p className="text-base font-bold">{isEn ? "No widgets active" : "Sin widgets activos"}</p>
+              <p className="text-xs mt-1">
+                {isEn ? "Click Customize to add widgets here." : "Pulsa Personalizar para añadir widgets aquí."}
+              </p>
             </div>
           )}
         </div>

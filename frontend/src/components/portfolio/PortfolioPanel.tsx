@@ -3,6 +3,7 @@ import { AnimatePresence, motion } from "framer-motion";
 import { Move, RotateCcw, Settings, Trash2, X } from "lucide-react";
 import { MarketItem } from "../../services/marketApi";
 import { useTheme } from "../../context/ThemeContext";
+import { useLanguage } from "../../context/LanguageContext";
 import { useMarketFavorites } from "../../hooks/useMarketFavorites";
 import {
   AssetAllocationWidget,
@@ -25,14 +26,14 @@ const PREFS_STORAGE_KEY = "hso_portfolio_widgets_prefs";
 
 const WIDGET_REGISTRY: Record<
   string,
-  { component: React.FC<PortfolioWidgetSharedProps>; label: string }
+  { component: React.FC<PortfolioWidgetSharedProps>; labelEs: string; labelEn: string }
 > = {
-  balance: { component: BalanceWidget, label: "Total Balance" },
-  allocation: { component: AssetAllocationWidget, label: "Asset Allocation" },
-  performance: { component: PerformanceWidget, label: "Performance Metrics" },
-  watchlist: { component: WatchlistWidget, label: "Watchlists" },
-  track: { component: TrackReferenceWidget, label: "Track References" },
-  history: { component: TransactionHistoryWidget, label: "Transaction History" },
+  balance: { component: BalanceWidget, labelEs: "Balance Total", labelEn: "Total Balance" },
+  allocation: { component: AssetAllocationWidget, labelEs: "Asignación de Activos", labelEn: "Asset Allocation" },
+  performance: { component: PerformanceWidget, labelEs: "Métricas de Rendimiento", labelEn: "Performance Metrics" },
+  watchlist: { component: WatchlistWidget, labelEs: "Lista de Seguimiento", labelEn: "Watchlists" },
+  track: { component: TrackReferenceWidget, labelEs: "Referencias de Mercado", labelEn: "Track References" },
+  history: { component: TransactionHistoryWidget, labelEs: "Historial de Transacciones", labelEn: "Transaction History" },
 };
 
 const DEFAULT_PREFS: WidgetPreferences = {
@@ -58,6 +59,8 @@ const PortfolioPanel: React.FC<PortfolioPanelProps> = ({
   onNavigateMarkets,
 }) => {
   const { darkMode } = useTheme();
+  const { lang } = useLanguage();
+  const isEn = lang === "en";
   const { favorites } = useMarketFavorites();
   const [preferences, setPreferences] = useState<WidgetPreferences>(DEFAULT_PREFS);
   const [isEditing, setIsEditing] = useState(false);
@@ -162,10 +165,12 @@ const PortfolioPanel: React.FC<PortfolioPanelProps> = ({
       <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
         <div>
           <h2 className={`text-xl sm:text-2xl font-bold tracking-tight ${darkMode ? "text-white" : "text-[#0D1D3A]"}`}>
-            My Portfolio
+            {isEn ? "My Portfolio" : "Mi Portafolio"}
           </h2>
           <p className={`text-xs sm:text-sm mt-0.5 ${darkMode ? "text-gray-400" : "text-[#646E82]"}`}>
-            Manage and track your physical Oil &amp; Gas assets, watchlists, and customizable widgets.
+            {isEn
+              ? "Manage and track your physical Oil & Gas assets, watchlists, and customizable widgets."
+              : "Administra y monitorea tus activos físicos de Oil & Gas, favoritos y widgets personalizables."}
           </p>
         </div>
 
@@ -181,7 +186,7 @@ const PortfolioPanel: React.FC<PortfolioPanelProps> = ({
               }`}
             >
               <RotateCcw className="w-3.5 h-3.5" />
-              <span>Restaurar Predeterminado</span>
+              <span>{isEn ? "Restore Defaults" : "Restaurar Predeterminado"}</span>
             </button>
           )}
           <button
@@ -196,7 +201,7 @@ const PortfolioPanel: React.FC<PortfolioPanelProps> = ({
             }`}
           >
             {isEditing ? <X className="w-4 h-4" /> : <Settings className="w-4 h-4" />}
-            <span>{isEditing ? "Finish Editing" : "Customize"}</span>
+            <span>{isEditing ? (isEn ? "Finish Editing" : "Finalizar Edición") : isEn ? "Customize" : "Personalizar"}</span>
           </button>
         </div>
       </div>
@@ -204,13 +209,13 @@ const PortfolioPanel: React.FC<PortfolioPanelProps> = ({
       {/* Compact Portfolio KPI Strip */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
         {[
-          { label: "Wallet Balance", value: "$0.00", accent: "text-[#0D1D3A] dark:text-white" },
-          { label: "Open Positions", value: "0", accent: "text-[#0D1D3A] dark:text-white" },
-          { label: "Watchlist", value: String(favorites.length), accent: "text-amber-600 dark:text-amber-400" },
-          { label: "Unrealized P&L", value: "+$0.00", accent: "text-emerald-600 dark:text-emerald-400" },
+          { id: "bal", label: isEn ? "Wallet Balance" : "Balance de Cuenta", value: "$0.00", accent: "text-[#0D1D3A] dark:text-white" },
+          { id: "pos", label: isEn ? "Open Positions" : "Posiciones Abiertas", value: "0", accent: "text-[#0D1D3A] dark:text-white" },
+          { id: "watch", label: isEn ? "Watchlist" : "Favoritos", value: String(favorites.length), accent: "text-amber-600 dark:text-amber-400" },
+          { id: "pnl", label: isEn ? "Unrealized P&L" : "P&L No Realizado", value: "+$0.00", accent: "text-emerald-600 dark:text-emerald-400" },
         ].map((stat) => (
           <div
-            key={stat.label}
+            key={stat.id}
             className={`px-4 py-3.5 rounded-2xl border shadow-[0_2px_12px_rgba(0,0,0,0.03)] flex items-center justify-between ${
               darkMode ? "bg-gray-800 border-gray-700" : "bg-white border-[#EAECEF]"
             }`}
@@ -238,9 +243,9 @@ const PortfolioPanel: React.FC<PortfolioPanelProps> = ({
             <div className="p-5 bg-slate-50/70 dark:bg-gray-900/40">
               <div className="flex flex-wrap justify-between items-center gap-3 mb-4">
                 <h3 className={`text-sm font-bold ${darkMode ? "text-gray-200" : "text-[#0D1D3A]"}`}>
-                  Available Widgets{" "}
+                  {isEn ? "Available Widgets" : "Widgets Disponibles"}{" "}
                   <span className={`font-normal text-xs ${darkMode ? "text-gray-400" : "text-[#646E82]"}`}>
-                    (Drag to portfolio or click + Add)
+                    {isEn ? "(Drag to portfolio or click + Add)" : "(Arrastra al portafolio o haz clic en + Agregar)"}
                   </span>
                 </h3>
 
@@ -256,13 +261,13 @@ const PortfolioPanel: React.FC<PortfolioPanelProps> = ({
                   }`}
                 >
                   <Trash2 className="w-4 h-4" />
-                  <span>Drop here to remove</span>
+                  <span>{isEn ? "Drop here to remove" : "Suelta aquí para quitar"}</span>
                 </div>
               </div>
 
               {inactiveWidgets.length === 0 ? (
                 <p className="text-xs text-[#646E82] dark:text-gray-400 py-4 text-center">
-                  Todos los widgets están activos en tu tablero.
+                  {isEn ? "All widgets are active on your board." : "Todos los widgets están activos en tu tablero."}
                 </p>
               ) : (
                 <div className="flex gap-4 overflow-x-auto pb-2 pagination-thin-scroll">
@@ -296,11 +301,11 @@ const PortfolioPanel: React.FC<PortfolioPanelProps> = ({
                             }}
                             className="absolute right-2 top-2 bg-red-600 hover:bg-red-700 text-white text-xs font-bold px-2.5 py-1 rounded-lg shadow cursor-pointer"
                           >
-                            + Add
+                            {isEn ? "+ Add" : "+ Agregar"}
                           </button>
                         </div>
                         <div className="absolute bottom-0 inset-x-0 bg-black/65 backdrop-blur-xs text-white text-xs p-1.5 text-center font-semibold pointer-events-none">
-                          {WIDGET_REGISTRY[key].label}
+                          {isEn ? WIDGET_REGISTRY[key].labelEn : WIDGET_REGISTRY[key].labelEs}
                         </div>
                       </div>
                     );
@@ -358,7 +363,7 @@ const PortfolioPanel: React.FC<PortfolioPanelProps> = ({
               {isEditing && hoveredTarget === key && draggedItem !== key && (
                 <div className="absolute inset-0 z-40 rounded-3xl border-4 border-red-600 bg-red-600/15 pointer-events-none flex items-center justify-center">
                   <span className="bg-red-600 text-white font-bold py-1.5 px-3.5 rounded-full text-xs shadow">
-                    Swap Positions
+                    {isEn ? "Swap Positions" : "Intercambiar Posición"}
                   </span>
                 </div>
               )}
@@ -374,7 +379,7 @@ const PortfolioPanel: React.FC<PortfolioPanelProps> = ({
                     });
                   }}
                   className="absolute -top-2.5 -right-2.5 z-40 bg-red-600 hover:bg-red-700 text-white p-1.5 rounded-full shadow-lg transition-transform hover:scale-110 cursor-pointer"
-                  title="Remove Widget"
+                  title={isEn ? "Remove Widget" : "Quitar Widget"}
                 >
                   <X className="w-3.5 h-3.5" />
                 </button>
@@ -394,8 +399,10 @@ const PortfolioPanel: React.FC<PortfolioPanelProps> = ({
             }`}
           >
             <Settings className="w-10 h-10 mb-3 opacity-45" />
-            <p className="text-base font-bold">No widgets active</p>
-            <p className="text-xs mt-1">Click Customize above to add or restore widgets.</p>
+            <p className="text-base font-bold">{isEn ? "No widgets active" : "Sin widgets activos"}</p>
+            <p className="text-xs mt-1">
+              {isEn ? "Click Customize above to add or restore widgets." : "Haz clic en Personalizar arriba para agregar o restaurar widgets."}
+            </p>
           </div>
         )}
       </div>

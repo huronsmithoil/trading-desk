@@ -3,9 +3,12 @@ import { AnimatePresence, motion } from "framer-motion";
 import { ExternalLink, Newspaper, RefreshCw, Search, ShieldCheck, X } from "lucide-react";
 import { NewsItem, NewsResponse, fetchMarketNews } from "../../services/marketApi";
 import { useTheme } from "../../context/ThemeContext";
+import { useLanguage } from "../../context/LanguageContext";
 
 const NewsPanel: React.FC = () => {
   const { darkMode } = useTheme();
+  const { lang } = useLanguage();
+  const isEn = lang === "en";
   const [data, setData] = useState<NewsResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [selectedCategory, setSelectedCategory] = useState("All");
@@ -53,10 +56,12 @@ const NewsPanel: React.FC = () => {
             </div>
             <div>
               <h2 className={`text-lg font-bold ${darkMode ? "text-white" : "text-[#0D1D3A]"}`}>
-                Energy &amp; Commodity News
+                {isEn ? "Energy & Commodity News" : "Noticias de Energía & Commodities"}
               </h2>
               <p className={`text-xs ${darkMode ? "text-gray-400" : "text-[#646E82]"}`}>
-                FuelTrack live intelligence feed &bull; {data?.total ?? 0} articles &bull; Cache {data?.cache_status || "—"}
+                {isEn
+                  ? `FuelTrack live intelligence feed • ${data?.total ?? 0} articles • Cache ${data?.cache_status || "—"}`
+                  : `Feed informativo FuelTrack en vivo • ${data?.total ?? 0} artículos • Caché ${data?.cache_status || "—"}`}
               </p>
             </div>
           </div>
@@ -83,7 +88,7 @@ const NewsPanel: React.FC = () => {
               }`}
             >
               <RefreshCw className={`w-3.5 h-3.5 ${loading ? "animate-spin" : ""}`} />
-              <span>Actualizar</span>
+              <span>{isEn ? "Refresh" : "Actualizar"}</span>
             </button>
           </div>
         </div>
@@ -93,6 +98,7 @@ const NewsPanel: React.FC = () => {
           <div className="flex flex-wrap gap-1.5">
             {categories.map((cat) => {
               const active = selectedCategory === cat;
+              const catLabel = cat === "All" ? (isEn ? "All" : "Todas") : cat;
               return (
                 <button
                   key={cat}
@@ -113,7 +119,7 @@ const NewsPanel: React.FC = () => {
                       className="absolute inset-0 rounded-lg bg-red-600"
                     />
                   )}
-                  <span className="relative z-10">{cat}</span>
+                  <span className="relative z-10">{catLabel}</span>
                 </button>
               );
             })}
@@ -125,7 +131,7 @@ const NewsPanel: React.FC = () => {
               type="text"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search headlines, publisher..."
+              placeholder={isEn ? "Search headlines, publisher..." : "Buscar titulares o fuente..."}
               className={`w-full pl-8 pr-3 py-2 text-xs rounded-xl border focus:outline-none focus:ring-2 focus:ring-red-500/35 ${
                 darkMode
                   ? "bg-gray-700 border-gray-600 text-white placeholder:text-gray-400"
@@ -158,7 +164,11 @@ const NewsPanel: React.FC = () => {
         >
           <p className="text-sm font-medium">
             {status === "SOURCE_UNAVAILABLE"
-              ? "Fuente FuelTrack temporalmente no disponible. Intenta actualizar en unos segundos."
+              ? isEn
+                ? "FuelTrack feed temporarily unavailable. Try refreshing shortly."
+                : "Fuente FuelTrack temporalmente no disponible. Intenta actualizar en unos segundos."
+              : isEn
+              ? "No news articles found for the selected filters."
               : "No se encontraron noticias para los filtros seleccionados."}
           </p>
         </div>
@@ -218,7 +228,9 @@ const NewsPanel: React.FC = () => {
                 <span className={`font-semibold truncate ${darkMode ? "text-gray-300" : "text-[#0D1D3A]"}`}>
                   {article.publisher}
                 </span>
-                <span className="text-red-600 dark:text-red-400 font-semibold">Leer más &rarr;</span>
+                <span className="text-red-600 dark:text-red-400 font-semibold">
+                  {isEn ? "Read more" : "Leer más"} &rarr;
+                </span>
               </div>
             </motion.article>
           ))}
@@ -274,7 +286,10 @@ const NewsPanel: React.FC = () => {
               <div className="pt-4 border-t border-slate-100 dark:border-gray-700 flex flex-wrap items-center justify-between gap-3">
                 <div className={`inline-flex items-center gap-1.5 text-[11px] ${darkMode ? "text-gray-400" : "text-[#646E82]"}`}>
                   <ShieldCheck className="w-3.5 h-3.5 text-emerald-500" />
-                  <span>Nota verificada &bull; {new Date(activeArticle.published_at).toLocaleString()}</span>
+                  <span>
+                    {isEn ? "Verified note" : "Nota verificada"} &bull;{" "}
+                    {new Date(activeArticle.published_at).toLocaleString(isEn ? "en-US" : "es-ES")}
+                  </span>
                 </div>
 
                 {activeArticle.url && (
@@ -284,7 +299,7 @@ const NewsPanel: React.FC = () => {
                     rel="noopener noreferrer"
                     className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-red-600 hover:bg-red-700 text-white text-xs font-bold transition-colors"
                   >
-                    <span>Fuente original</span>
+                    <span>{isEn ? "Original source" : "Fuente original"}</span>
                     <ExternalLink className="w-3.5 h-3.5" />
                   </a>
                 )}

@@ -51,56 +51,62 @@ interface PhysicalIncotermFlowProps {
   onSwitchToPapers: () => void;
 }
 
-const QUICK_INCOTERMS: Array<{ code: IncotermRule; label: string }> = [
-  { code: "FOB", label: "FOB · Puerto Carga" },
-  { code: "EXW", label: "EXW · Boca de Pozo" },
-  { code: "FCA", label: "FCA · Hub Oleoducto" },
-  { code: "CIF", label: "CIF · Puerto Destino" },
-  { code: "CFR", label: "CFR · Costo y Flete" },
-  { code: "DAP", label: "DAP · Entregado Lugar" },
-  { code: "DDP", label: "DDP · Impuestos Pagos" },
-  { code: "RACK", label: "RACK · Camión Terminal" },
+const QUICK_INCOTERMS: Array<{ code: IncotermRule; labelEs: string; labelEn: string }> = [
+  { code: "FOB", labelEs: "FOB · Puerto Carga", labelEn: "FOB · Load Port" },
+  { code: "EXW", labelEs: "EXW · Boca de Pozo", labelEn: "EXW · Wellhead" },
+  { code: "FCA", labelEs: "FCA · Hub Oleoducto", labelEn: "FCA · Pipeline Hub" },
+  { code: "CIF", labelEs: "CIF · Puerto Destino", labelEn: "CIF · Dest. Port" },
+  { code: "CFR", labelEs: "CFR · Costo y Flete", labelEn: "CFR · Cost & Freight" },
+  { code: "DAP", labelEs: "DAP · Entregado Lugar", labelEn: "DAP · Delivered Place" },
+  { code: "DDP", labelEs: "DDP · Impuestos Pagos", labelEn: "DDP · Duty Paid" },
+  { code: "RACK", labelEs: "RACK · Camión Terminal", labelEn: "RACK · Terminal Truck" },
 ];
 
-const ALL_INCOTERMS: Array<{ group: string; items: Array<{ value: IncotermRule; label: string }> }> = [
+const ALL_INCOTERMS: Array<{
+  groupEs: string;
+  groupEn: string;
+  items: Array<{ value: IncotermRule; labelEs: string; labelEn: string }>;
+}> = [
   {
-    group: "Reglas Marítimas (Buques Tanque y Barcazas)",
+    groupEs: "Reglas Marítimas (Buques Tanque y Barcazas)",
+    groupEn: "Maritime Rules (Tankers & Barges)",
     items: [
-      { value: "FOB", label: "FOB — Free on Board (A Bordo en Puerto)" },
-      { value: "FAS", label: "FAS — Free Alongside Ship (Muelle)" },
-      { value: "CFR", label: "CFR — Cost & Freight (Puerto Destino)" },
-      { value: "CIF", label: "CIF — Cost, Insurance & Freight (Puerto Destino)" },
+      { value: "FOB", labelEs: "FOB — Free on Board (A Bordo en Puerto)", labelEn: "FOB — Free on Board (Port Vessel)" },
+      { value: "FAS", labelEs: "FAS — Free Alongside Ship (Muelle)", labelEn: "FAS — Free Alongside Ship (Pier)" },
+      { value: "CFR", labelEs: "CFR — Cost & Freight (Puerto Destino)", labelEn: "CFR — Cost & Freight (Dest. Port)" },
+      { value: "CIF", labelEs: "CIF — Cost, Insurance & Freight (Puerto Destino)", labelEn: "CIF — Cost, Insurance & Freight (Dest. Port)" },
     ],
   },
   {
-    group: "Reglas Terrestres y Multimodales (Pozo, Oleoducto, Rack)",
+    groupEs: "Reglas Terrestres y Multimodales (Pozo, Oleoducto, Rack)",
+    groupEn: "Inland & Multimodal Rules (Wellhead, Pipeline, Rack)",
     items: [
-      { value: "EXW", label: "EXW — Ex Works / Boca de Pozo" },
-      { value: "FCA", label: "FCA — Free Carrier (Inyección Oleoducto)" },
-      { value: "RACK", label: "RACK — Brazo de Carga Mayorista" },
-      { value: "CPT", label: "CPT — Carriage Paid To" },
-      { value: "CIP", label: "CIP — Carriage & Insurance Paid" },
-      { value: "DAP", label: "DAP — Delivered at Place (Ex-Tax)" },
-      { value: "DDP", label: "DDP — Delivered Duty Paid (Inc-Tax)" },
+      { value: "EXW", labelEs: "EXW — Ex Works / Boca de Pozo", labelEn: "EXW — Ex Works / Wellhead" },
+      { value: "FCA", labelEs: "FCA — Free Carrier (Inyección Oleoducto)", labelEn: "FCA — Free Carrier (Pipeline Injection)" },
+      { value: "RACK", labelEs: "RACK — Brazo de Carga Mayorista", labelEn: "RACK — Wholesale Loading Rack" },
+      { value: "CPT", labelEs: "CPT — Carriage Paid To", labelEn: "CPT — Carriage Paid To" },
+      { value: "CIP", labelEs: "CIP — Carriage & Insurance Paid", labelEn: "CIP — Carriage & Insurance Paid" },
+      { value: "DAP", labelEs: "DAP — Delivered at Place (Ex-Tax)", labelEn: "DAP — Delivered at Place (Ex-Tax)" },
+      { value: "DDP", labelEs: "DDP — Delivered Duty Paid (Inc-Tax)", labelEn: "DDP — Delivered Duty Paid (Inc-Tax)" },
     ],
   },
 ];
 
-const TRANSPORT_OPTIONS: Array<{ value: IncotermTransportMode; label: string }> = [
-  { value: "auto", label: "Selección Inteligente FuelTrack" },
-  { value: "pipeline", label: "Oleoducto Regulado (Pipeline)" },
-  { value: "ocean_tanker", label: "Buque Tanque Marítimo (Aframax/VLCC)" },
-  { value: "marine_barge", label: "Barcaza Costera / Fluvial" },
-  { value: "truck", label: "Camión Cisterna (DOT 406)" },
+const TRANSPORT_OPTIONS: Array<{ value: IncotermTransportMode; labelEs: string; labelEn: string }> = [
+  { value: "auto", labelEs: "Selección Inteligente FuelTrack", labelEn: "FuelTrack Smart Selection" },
+  { value: "pipeline", labelEs: "Oleoducto Regulado (Pipeline)", labelEn: "Regulated Pipeline" },
+  { value: "ocean_tanker", labelEs: "Buque Tanque Marítimo (Aframax/VLCC)", labelEn: "Ocean Tanker (Aframax/VLCC)" },
+  { value: "marine_barge", labelEs: "Barcaza Costera / Fluvial", labelEn: "Coastal / Inland Barge" },
+  { value: "truck", labelEs: "Camión Cisterna (DOT 406)", labelEn: "Tank Truck (DOT 406)" },
 ];
 
-const LOT_TIERS: Array<{ value: IncotermLotTier; label: string; qty: number }> = [
-  { value: "truck_tanker", label: "Camión Cisterna (200 bbl)", qty: 200 },
-  { value: "jobber_fleet", label: "Flota Distribuidor (1,000 bbl)", qty: 1000 },
-  { value: "pipeline_batch", label: "Lote Oleoducto (10,000 bbl)", qty: 10000 },
-  { value: "barge_convoy", label: "Convoy Barcaza (30,000 bbl)", qty: 30000 },
-  { value: "marine_cargo", label: "Cargamento Buque MR (50,000 bbl)", qty: 50000 },
-  { value: "vlcc_cargo", label: "Supertanquero VLCC (2,000,000 bbl)", qty: 2000000 },
+const LOT_TIERS: Array<{ value: IncotermLotTier; labelEs: string; labelEn: string; qty: number }> = [
+  { value: "truck_tanker", labelEs: "Camión Cisterna (200 bbl)", labelEn: "Tank Truck (200 bbl)", qty: 200 },
+  { value: "jobber_fleet", labelEs: "Flota Distribuidor (1,000 bbl)", labelEn: "Jobber Fleet (1,000 bbl)", qty: 1000 },
+  { value: "pipeline_batch", labelEs: "Lote Oleoducto (10,000 bbl)", labelEn: "Pipeline Batch (10,000 bbl)", qty: 10000 },
+  { value: "barge_convoy", labelEs: "Convoy Barcaza (30,000 bbl)", labelEn: "Barge Convoy (30,000 bbl)", qty: 30000 },
+  { value: "marine_cargo", labelEs: "Cargamento Buque MR (50,000 bbl)", labelEn: "MR Vessel Cargo (50,000 bbl)", qty: 50000 },
+  { value: "vlcc_cargo", labelEs: "Supertanquero VLCC (2,000,000 bbl)", labelEn: "VLCC Supertanker (2,000,000 bbl)", qty: 2000000 },
 ];
 
 const QUICK_DEST_CHIPS: string[] = [
@@ -113,7 +119,10 @@ const QUICK_DEST_CHIPS: string[] = [
   "Qingdao, China",
 ];
 
-function getFacilityNature(fac: IncotermOriginFacility): {
+function getFacilityNature(
+  fac: IncotermOriginFacility,
+  isEn = false
+): {
   code: string;
   tag: string;
   badgeClass: string;
@@ -122,14 +131,14 @@ function getFacilityNature(fac: IncotermOriginFacility): {
   if (s.includes("EXW") || s.includes("POZO") || s.includes("WELLHEAD") || s.includes("CUENCA")) {
     return {
       code: "EXW",
-      tag: "EXW BOCA DE POZO",
+      tag: isEn ? "EXW WELLHEAD" : "EXW BOCA DE POZO",
       badgeClass: "bg-amber-500/15 text-amber-600 dark:text-amber-300 border-amber-500/35",
     };
   }
   if (s.includes("FCA") || s.includes("OLEODUCTO") || s.includes("PIPELINE") || s.includes("INJECTION")) {
     return {
       code: "FCA",
-      tag: "FCA OLEODUCTO",
+      tag: isEn ? "FCA PIPELINE" : "FCA OLEODUCTO",
       badgeClass: "bg-sky-500/15 text-sky-600 dark:text-sky-300 border-sky-500/35",
     };
   }
@@ -142,23 +151,31 @@ function getFacilityNature(fac: IncotermOriginFacility): {
   }
   return {
     code: "FOB",
-    tag: "FOB PUERTO / MUELLE",
+    tag: isEn ? "FOB PORT / PIER" : "FOB PUERTO / MUELLE",
     badgeClass: "bg-emerald-500/15 text-emerald-600 dark:text-emerald-300 border-emerald-500/35",
   };
 }
 
-function getIncotermRuleHelp(rule: IncotermRule): string {
+function getIncotermRuleHelp(rule: IncotermRule, isEn = false): string {
   switch (rule) {
     case "EXW":
-      return "Se mostrarán bocas de pozo, baterías de recolección y tanques de cuenca para este estado.";
+      return isEn
+        ? "Wellheads, gathering batteries, and basin tanks will appear for this state."
+        : "Se mostrarán bocas de pozo, baterías de recolección y tanques de cuenca para este estado.";
     case "FCA":
-      return "Se mostrarán terminales de inyección a oleoducto y cabezales de almacenamiento para este estado.";
+      return isEn
+        ? "Pipeline injection terminals and custody headers will appear for this state."
+        : "Se mostrarán terminales de inyección a oleoducto y cabezales de almacenamiento para este estado.";
     case "DAP":
     case "DDP":
     case "RACK":
-      return "Se mostrarán brazos de carga mayorista (rack) y terminales terrestres para este estado.";
+      return isEn
+        ? "Wholesale loading racks and inland terminals will appear for this state."
+        : "Se mostrarán brazos de carga mayorista (rack) y terminales terrestres para este estado.";
     default:
-      return "Se mostrarán muelles de carga marítima, terminales de aguas profundas y puertos costeros para este estado.";
+      return isEn
+        ? "Marine loading piers, deepwater terminals, and coastal ports will appear for this state."
+        : "Se mostrarán muelles de carga marítima, terminales de aguas profundas y puertos costeros para este estado.";
   }
 }
 
@@ -178,6 +195,7 @@ function facilitySupportsIncoterm(fac: IncotermOriginFacility, rule: IncotermRul
 const PhysicalIncotermFlow: React.FC<PhysicalIncotermFlowProps> = ({ asset, onSwitchToPapers }) => {
   const { darkMode } = useTheme();
   const { lang } = useLanguage();
+  const isUiEn = lang === "en";
 
   // Progressive 4-Step Wizard State (Results hidden until Step 4 is explicitly confirmed!)
   const [activeStep, setActiveStep] = useState<1 | 2 | 3 | 4>(1);
@@ -293,12 +311,22 @@ const PhysicalIncotermFlow: React.FC<PhysicalIncotermFlowProps> = ({ asset, onSw
   // Extract referential read-only specs dynamically (Gas HHV/CH4, NGL Purity/SG, or Crude API/Sulfur)
   const officialSpecs = useMemo(() => {
     const kpis = assayData?.summary_kpis || [];
-    const primaryLabel = kpis[0]?.label || "DENSIDAD °API (REF.)";
+    const primaryLabel = kpis[0]?.label || (isUiEn ? "API GRAVITY (REF.)" : "DENSIDAD °API (REF.)");
     const primaryVal =
-      kpis[0]?.value || (asset.api_gravity !== null ? `${asset.api_gravity}° API` : "Según Reporte Ref.");
-    const secondaryLabel = kpis[1]?.label || "AZUFRE % S (REF.)";
+      kpis[0]?.value ||
+      (asset.api_gravity !== null
+        ? `${asset.api_gravity}° API`
+        : isUiEn
+        ? "Per Ref. Report"
+        : "Según Reporte Ref.");
+    const secondaryLabel = kpis[1]?.label || (isUiEn ? "SULFUR % S (REF.)" : "AZUFRE % S (REF.)");
     const secondaryVal =
-      kpis[1]?.value || (asset.sulfur_pct !== null ? `${asset.sulfur_pct}% S` : "Según Reporte Ref.");
+      kpis[1]?.value ||
+      (asset.sulfur_pct !== null
+        ? `${asset.sulfur_pct}% S`
+        : isUiEn
+        ? "Per Ref. Report"
+        : "Según Reporte Ref.");
     return {
       primaryLabel,
       primaryVal,
@@ -307,13 +335,22 @@ const PhysicalIncotermFlow: React.FC<PhysicalIncotermFlowProps> = ({ asset, onSw
       apiText: primaryVal,
       sulfurText: secondaryVal,
       batchNumber: assayData?.batch_number || `REF-${asset.symbol}`,
-      facility: assayData?.refinery_or_terminal || asset.basin_hub || "Hub de Referencia FuelTrack",
+      facility:
+        assayData?.refinery_or_terminal ||
+        asset.basin_hub ||
+        (isUiEn ? "FuelTrack Reference Hub" : "Hub de Referencia FuelTrack"),
       reportTitle:
         assayData?.report_title ||
-        `REPORTE REFERENCIAL DE ${(asset.basin_hub || asset.name || asset.symbol).toUpperCase()}`,
-      lab: assayData?.laboratory || "Referencial FuelTrack — Sujeto a Q&Q en carga",
+        `${isUiEn ? "REFERENTIAL REPORT FOR" : "REPORTE REFERENCIAL DE"} ${(
+          asset.basin_hub ||
+          asset.name ||
+          asset.symbol
+        ).toUpperCase()}`,
+      lab:
+        assayData?.laboratory ||
+        (isUiEn ? "FuelTrack Referential — Subject to Q&Q at loading" : "Referencial FuelTrack — Sujeto a Q&Q en carga"),
     };
-  }, [asset.api_gravity, asset.sulfur_pct, asset.symbol, asset.basin_hub, asset.name, assayData]);
+  }, [asset.api_gravity, asset.sulfur_pct, asset.symbol, asset.basin_hub, asset.name, assayData, isUiEn]);
 
   // Count strictly compatible facilities per Incoterm rule
   const incotermCounts = useMemo(() => {
@@ -421,7 +458,7 @@ const PhysicalIncotermFlow: React.FC<PhysicalIncotermFlowProps> = ({ asset, onSw
       if (!asset.is_physical_eligible) return;
       const parsedQty = Number(quantity);
       if (!Number.isFinite(parsedQty) || parsedQty <= 0) {
-        setQuoteError("Ingresa un volumen válido mayor a 0.");
+        setQuoteError(isUiEn ? "Enter a valid volume greater than 0." : "Ingresa un volumen válido mayor a 0.");
         return;
       }
 
@@ -502,7 +539,9 @@ const PhysicalIncotermFlow: React.FC<PhysicalIncotermFlowProps> = ({ asset, onSw
       } catch (err: unknown) {
         const msg =
           (err as { response?: { data?: { detail?: string } } })?.response?.data?.detail ||
-          "No se pudo completar el cálculo Incoterms FuelTrack.";
+          (isUiEn
+            ? "Could not complete FuelTrack Incoterms calculation."
+            : "No se pudo completar el cálculo Incoterms FuelTrack.");
         setQuoteError(msg);
       } finally {
         window.clearTimeout(t1);
@@ -622,18 +661,30 @@ const PhysicalIncotermFlow: React.FC<PhysicalIncotermFlowProps> = ({ asset, onSw
         }`}
       >
         <Droplets className="w-10 h-10 text-amber-500" />
-        <h3 className="text-lg font-bold">Activo Exclusivo de Mercado Digital (Papers)</h3>
+        <h3 className="text-lg font-bold">
+          {isUiEn ? "Digital-Only Market Instrument (Papers)" : "Activo Exclusivo de Mercado Digital (Papers)"}
+        </h3>
         <p className={`text-xs max-w-lg leading-relaxed ${darkMode ? "text-gray-400" : "text-[#646E82]"}`}>
-          El flujo físico de Incoterms 2020, reportes de densidad de refinería y selección en mapa aplica exclusivamente
-          a las 92 corrientes Oil &amp; Gas físicas. Cotiza <strong>{asset.symbol}</strong> en la pestaña de{" "}
-          <strong>Papers</strong>.
+          {isUiEn ? (
+            <>
+              Physical Incoterms 2020 flow, refinery assay reports, and freight map selection apply exclusively to
+              FuelTrack's 92 physical Oil &amp; Gas streams. Quote <strong>{asset.symbol}</strong> under{" "}
+              <strong>Papers</strong>.
+            </>
+          ) : (
+            <>
+              El flujo físico de Incoterms 2020, reportes de densidad de refinería y selección en mapa aplica
+              exclusivamente a las 92 corrientes Oil &amp; Gas físicas. Cotiza <strong>{asset.symbol}</strong> en la
+              pestaña de <strong>Papers</strong>.
+            </>
+          )}
         </p>
         <button
           type="button"
           onClick={onSwitchToPapers}
           className="px-4 py-2 rounded-xl bg-red-600 hover:bg-red-700 text-white text-xs font-bold cursor-pointer"
         >
-          Ir a Cotización por Papers
+          {isUiEn ? "Go to Papers Quote" : "Ir a Cotización por Papers"}
         </button>
       </div>
     );
@@ -692,11 +743,12 @@ const PhysicalIncotermFlow: React.FC<PhysicalIncotermFlowProps> = ({ asset, onSw
     lang: "es",
   });
   const isReportEn = reportLang === "en";
-  const isUiEn = lang === "en";
 
   const resolvedDestText = customDestination.trim() || selectedZoneNode?.name || "Houston Ship Channel, Texas";
-  const resolvedModeText = TRANSPORT_OPTIONS.find((t) => t.value === transportMode)?.label || transportMode;
-  const resolvedLotText = LOT_TIERS.find((l) => l.value === lotTier)?.label || lotTier;
+  const matchedTransport = TRANSPORT_OPTIONS.find((t) => t.value === transportMode);
+  const resolvedModeText = matchedTransport ? (isUiEn ? matchedTransport.labelEn : matchedTransport.labelEs) : transportMode;
+  const matchedLot = LOT_TIERS.find((l) => l.value === lotTier);
+  const resolvedLotText = matchedLot ? (isUiEn ? matchedLot.labelEn : matchedLot.labelEs) : lotTier;
 
   return (
     <div className="flex flex-col gap-4 w-full">
@@ -713,9 +765,19 @@ const PhysicalIncotermFlow: React.FC<PhysicalIncotermFlowProps> = ({ asset, onSw
             <Info className="w-4 h-4" />
           </div>
           <div>
-            <strong>Simulador Referencial HSO &amp; Incoterms 2020:</strong> consulta las especificaciones técnicas de
-            referencia en el Paso 1, selecciona Incoterm e instalación compatible en el Paso 2, fija el destino en el Paso 3 y obtén el{" "}
-            <strong>Precio Promedio Referencial + Mapa de Ruta</strong> en el Paso 4.
+            {isUiEn ? (
+              <>
+                <strong>HSO &amp; Incoterms 2020 Referential Simulator:</strong> review referential technical specs
+                in Step 1, select an Incoterm and compatible facility in Step 2, set destination in Step 3, and view{" "}
+                <strong>Referential Average Price + Route Map</strong> in Step 4.
+              </>
+            ) : (
+              <>
+                <strong>Simulador Referencial HSO &amp; Incoterms 2020:</strong> consulta las especificaciones técnicas
+                de referencia en el Paso 1, selecciona Incoterm e instalación compatible en el Paso 2, fija el destino en
+                el Paso 3 y obtén el <strong>Precio Promedio Referencial + Mapa de Ruta</strong> en el Paso 4.
+              </>
+            )}
           </div>
         </div>
         <div className="flex items-center gap-2 shrink-0">
@@ -729,7 +791,7 @@ const PhysicalIncotermFlow: React.FC<PhysicalIncotermFlowProps> = ({ asset, onSw
             }`}
           >
             <FileText className="w-3.5 h-3.5 text-red-600" />
-            <span>Consultar Reporte PDF</span>
+            <span>{isUiEn ? "View PDF Report" : "Consultar Reporte PDF"}</span>
           </button>
           <button
             type="button"
@@ -743,7 +805,15 @@ const PhysicalIncotermFlow: React.FC<PhysicalIncotermFlowProps> = ({ asset, onSw
             }`}
           >
             <Layers className="w-3.5 h-3.5" />
-            <span>{showAllSteps ? "Vista Paso a Paso" : "Ver los 4 Pasos"}</span>
+            <span>
+              {showAllSteps
+                ? isUiEn
+                  ? "Step-by-Step View"
+                  : "Vista Paso a Paso"
+                : isUiEn
+                ? "Show All 4 Steps"
+                : "Ver los 4 Pasos"}
+            </span>
           </button>
         </div>
       </div>
@@ -760,10 +830,10 @@ const PhysicalIncotermFlow: React.FC<PhysicalIncotermFlowProps> = ({ asset, onSw
           <div className="grid grid-cols-4 gap-1.5">
             {(
               [
-                { n: 1 as const, label: "1. Reporte" },
-                { n: 2 as const, label: "2. Origen" },
-                { n: 3 as const, label: "3. Destino" },
-                { n: 4 as const, label: "4. Resumen" },
+                { n: 1 as const, label: isUiEn ? "1. Report" : "1. Reporte" },
+                { n: 2 as const, label: isUiEn ? "2. Origin" : "2. Origen" },
+                { n: 3 as const, label: isUiEn ? "3. Dest." : "3. Destino" },
+                { n: 4 as const, label: isUiEn ? "4. Summary" : "4. Resumen" },
               ]
             ).map((s) => {
               const isAct = activeStep === s.n && !showAllSteps;
@@ -802,7 +872,7 @@ const PhysicalIncotermFlow: React.FC<PhysicalIncotermFlowProps> = ({ asset, onSw
             <div className="space-y-3">
               <div className="flex items-center justify-between gap-2">
                 <h4 className={`text-xs font-extrabold uppercase tracking-wider ${darkMode ? "text-gray-200" : "text-[#0D1D3A]"}`}>
-                  Paso 1 · Commodity &amp; Reporte Referencial
+                  {isUiEn ? "Step 1 · Commodity & Referential Report" : "Paso 1 · Commodity & Reporte Referencial"}
                 </h4>
                 <span className="font-mono text-[10px] font-bold px-2 py-0.5 rounded bg-red-600/10 text-red-600 dark:text-red-400">
                   {asset.symbol}
@@ -822,12 +892,13 @@ const PhysicalIncotermFlow: React.FC<PhysicalIncotermFlowProps> = ({ asset, onSw
                   </div>
                   <span className="inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-700 dark:text-amber-300">
                     <Lock className="w-3 h-3" />
-                    <span>Solo Lectura · Referencial</span>
+                    <span>{isUiEn ? "Read-Only · Referential" : "Solo Lectura · Referencial"}</span>
                   </span>
                 </div>
 
                 <div className={`text-[11px] px-2.5 py-1.5 rounded-lg border ${darkMode ? "bg-amber-500/10 border-amber-500/25 text-amber-200" : "bg-amber-50 border-amber-200 text-amber-900"}`}>
-                  <strong>Origen de Referencia:</strong> {officialSpecs.facility} · Sujeto a ensayo de laboratorio (Q&amp;Q) al despacho.
+                  <strong>{isUiEn ? "Reference Origin:" : "Origen de Referencia:"}</strong> {officialSpecs.facility} ·{" "}
+                  {isUiEn ? "Subject to Q&Q lab assay at loading." : "Sujeto a ensayo de laboratorio (Q&Q) al despacho."}
                 </div>
 
                 <div className="grid grid-cols-2 gap-2.5 text-xs">
@@ -870,7 +941,7 @@ const PhysicalIncotermFlow: React.FC<PhysicalIncotermFlowProps> = ({ asset, onSw
                     }`}
                   >
                     <FileCheck2 className="w-3.5 h-3.5 text-red-600" />
-                    <span>Ficha Referencial</span>
+                    <span>{isUiEn ? "Referential Sheet" : "Ficha Referencial"}</span>
                   </button>
                   <button
                     type="button"
@@ -913,7 +984,7 @@ const PhysicalIncotermFlow: React.FC<PhysicalIncotermFlowProps> = ({ asset, onSw
                   onClick={() => setActiveStep(2)}
                   className="w-full py-2.5 rounded-xl bg-[#0D1D3A] hover:bg-[#152c54] dark:bg-red-600 dark:hover:bg-red-700 text-white text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
                 >
-                  <span>Siguiente: 2. Incoterm y Estado de Origen</span>
+                  <span>{isUiEn ? "Next: 2. Incoterm & Origin State" : "Siguiente: 2. Incoterm y Estado de Origen"}</span>
                   <ArrowRight className="w-3.5 h-3.5" />
                 </button>
               )}
@@ -925,7 +996,7 @@ const PhysicalIncotermFlow: React.FC<PhysicalIncotermFlowProps> = ({ asset, onSw
             <div className="space-y-3 pt-1">
               <div className="flex items-center justify-between">
                 <h4 className={`text-xs font-extrabold uppercase tracking-wider ${darkMode ? "text-gray-200" : "text-[#0D1D3A]"}`}>
-                  Paso 2 · Incoterm 2020, Estado e Instalación
+                  {isUiEn ? "Step 2 · Incoterm 2020, State & Facility" : "Paso 2 · Incoterm 2020, Estado e Instalación"}
                 </h4>
                 <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-sky-500/12 text-sky-600 dark:text-sky-300">
                   ICC 2020
@@ -959,7 +1030,7 @@ const PhysicalIncotermFlow: React.FC<PhysicalIncotermFlowProps> = ({ asset, onSw
                           : "bg-white border-[#EAECEF] text-[#0D1D3A] hover:border-red-300"
                       }`}
                     >
-                      <span>{p.label}</span>
+                      <span>{isUiEn ? p.labelEn : p.labelEs}</span>
                       {origins.length > 0 && (
                         <span
                           className={`px-1.5 py-0.2 rounded text-[9px] tabular-nums ${
@@ -992,10 +1063,10 @@ const PhysicalIncotermFlow: React.FC<PhysicalIncotermFlowProps> = ({ asset, onSw
                 }`}
               >
                 {ALL_INCOTERMS.map((g) => (
-                  <optgroup key={g.group} label={g.group}>
+                  <optgroup key={g.groupEn} label={isUiEn ? g.groupEn : g.groupEs}>
                     {g.items.map((opt) => (
                       <option key={opt.value} value={opt.value}>
-                        {opt.label} ({incotermCounts[opt.value] ?? 0})
+                        {isUiEn ? opt.labelEn : opt.labelEs} ({incotermCounts[opt.value] ?? 0})
                       </option>
                     ))}
                   </optgroup>
@@ -1005,7 +1076,9 @@ const PhysicalIncotermFlow: React.FC<PhysicalIncotermFlowProps> = ({ asset, onSw
               {/* 2B. Strictly Filtered Producing States for active Incoterm */}
               <div>
                 <div className={`text-[10px] font-bold uppercase mb-1.5 ${darkMode ? "text-gray-400" : "text-[#646E82]"}`}>
-                  2B. Estados Compatibles para Entrega {incoterm} ({stateGroups.length} disponibles · {compatibleOrigins.length} puntos)
+                  {isUiEn
+                    ? `2B. Compatible States for ${incoterm} Delivery (${stateGroups.length} available · ${compatibleOrigins.length} points)`
+                    : `2B. Estados Compatibles para Entrega ${incoterm} (${stateGroups.length} disponibles · ${compatibleOrigins.length} puntos)`}
                 </div>
                 {loadingOrigins ? (
                   <div className="h-9 rounded-xl hso-skeleton" />
@@ -1018,7 +1091,17 @@ const PhysicalIncotermFlow: React.FC<PhysicalIncotermFlowProps> = ({ asset, onSw
                     }`}
                   >
                     <div>
-                      Ninguna instalación de <strong>{asset.symbol}</strong> opera bajo <strong>{incoterm}</strong>. Selecciona una regla habilitada para este origen:
+                      {isUiEn ? (
+                        <>
+                          No facility for <strong>{asset.symbol}</strong> operates under <strong>{incoterm}</strong>.
+                          Select an enabled rule for this origin:
+                        </>
+                      ) : (
+                        <>
+                          Ninguna instalación de <strong>{asset.symbol}</strong> opera bajo <strong>{incoterm}</strong>.
+                          Selecciona una regla habilitada para este origen:
+                        </>
+                      )}
                     </div>
                     <div className="flex flex-wrap gap-1.5">
                       {QUICK_INCOTERMS.filter((q) => (incotermCounts[q.code] ?? 0) > 0).map((q) => (
@@ -1028,7 +1111,7 @@ const PhysicalIncotermFlow: React.FC<PhysicalIncotermFlowProps> = ({ asset, onSw
                           onClick={() => setIncoterm(q.code)}
                           className="px-2 py-1 rounded-lg bg-[#0D1D3A] dark:bg-red-600 text-white text-[10px] font-bold cursor-pointer"
                         >
-                          Cambiar a {q.code} ({incotermCounts[q.code]})
+                          {isUiEn ? `Switch to ${q.code}` : `Cambiar a ${q.code}`} ({incotermCounts[q.code]})
                         </button>
                       ))}
                     </div>
@@ -1066,10 +1149,12 @@ const PhysicalIncotermFlow: React.FC<PhysicalIncotermFlowProps> = ({ asset, onSw
               {selectedState && activeStateFacilities.length > 0 ? (
                 <div className="space-y-1.5 max-h-52 overflow-y-auto pr-1 pagination-thin-scroll">
                   <div className={`text-[10px] font-bold uppercase ${darkMode ? "text-gray-300" : "text-[#0D1D3A]"}`}>
-                    2C. Refinerías, Pozos y Terminales {incoterm} en {selectedState} ({activeStateFacilities.length})
+                    {isUiEn
+                      ? `2C. Refineries, Wells & Terminals (${incoterm}) in ${selectedState} (${activeStateFacilities.length})`
+                      : `2C. Refinerías, Pozos y Terminales ${incoterm} en ${selectedState} (${activeStateFacilities.length})`}
                   </div>
                   {activeStateFacilities.map((fac) => {
-                    const nat = getFacilityNature(fac);
+                    const nat = getFacilityNature(fac, isUiEn);
                     const sel = fac.id === selectedOriginId;
                     const diff = num(fac.fob_diff_usd_bbl ?? fac.estimated_freight_bbl);
                     return (
@@ -1122,9 +1207,11 @@ const PhysicalIncotermFlow: React.FC<PhysicalIncotermFlowProps> = ({ asset, onSw
                     }`}
                   >
                     <div className={`font-bold mb-0.5 ${darkMode ? "text-white" : "text-[#0D1D3A]"}`}>
-                      Selecciona un Estado Productor arriba para {incoterm}
+                      {isUiEn
+                        ? `Select a Producing State above for ${incoterm}`
+                        : `Selecciona un Estado Productor arriba para ${incoterm}`}
                     </div>
-                    <div className="text-[11px]">{getIncotermRuleHelp(incoterm)}</div>
+                    <div className="text-[11px]">{getIncotermRuleHelp(incoterm, isUiEn)}</div>
                   </div>
                 )
               )}
@@ -1138,14 +1225,14 @@ const PhysicalIncotermFlow: React.FC<PhysicalIncotermFlowProps> = ({ asset, onSw
                       darkMode ? "border-gray-700 text-gray-300" : "border-slate-200 text-[#0D1D3A]"
                     }`}
                   >
-                    <ArrowLeft className="w-3.5 h-3.5" /> Atrás
+                    <ArrowLeft className="w-3.5 h-3.5" /> {isUiEn ? "Back" : "Atrás"}
                   </button>
                   <button
                     type="button"
                     onClick={() => setActiveStep(3)}
                     className="py-2 rounded-xl bg-[#0D1D3A] hover:bg-[#152c54] dark:bg-red-600 dark:hover:bg-red-700 text-white text-xs font-bold flex items-center justify-center gap-1 cursor-pointer"
                   >
-                    <span>Siguiente: 3. Destino</span>
+                    <span>{isUiEn ? "Next: 3. Destination" : "Siguiente: 3. Destino"}</span>
                     <ArrowRight className="w-3.5 h-3.5" />
                   </button>
                 </div>
@@ -1157,7 +1244,9 @@ const PhysicalIncotermFlow: React.FC<PhysicalIncotermFlowProps> = ({ asset, onSw
           {(showAllSteps || activeStep === 3) && (
             <div className="space-y-3 pt-1">
               <h4 className={`text-xs font-extrabold uppercase tracking-wider ${darkMode ? "text-gray-200" : "text-[#0D1D3A]"}`}>
-                Paso 3 · Destino ({metadataNodes.length || 196} Puertos) &amp; Transporte
+                {isUiEn
+                  ? `Step 3 · Destination (${metadataNodes.length || 196} Ports) & Transport`
+                  : `Paso 3 · Destino (${metadataNodes.length || 196} Puertos) & Transporte`}
               </h4>
 
               <div className="relative">
@@ -1166,7 +1255,11 @@ const PhysicalIncotermFlow: React.FC<PhysicalIncotermFlowProps> = ({ asset, onSw
                   type="text"
                   value={zoneFilter}
                   onChange={(e) => setZoneFilter(e.target.value)}
-                  placeholder="Buscar puerto, país o estado (Texas, Rotterdam, Colombia...)"
+                  placeholder={
+                    isUiEn
+                      ? "Search port, country, or state (Texas, Rotterdam, Colombia...)"
+                      : "Buscar puerto, país o estado (Texas, Rotterdam, Colombia...)"
+                  }
                   className={`w-full pl-9 pr-8 py-2.5 text-xs font-medium rounded-xl border transition-all focus:outline-none focus:ring-2 focus:ring-red-500/30 ${
                     darkMode
                       ? "bg-gray-900 border-gray-700 text-white placeholder:text-gray-500"
@@ -1177,7 +1270,7 @@ const PhysicalIncotermFlow: React.FC<PhysicalIncotermFlowProps> = ({ asset, onSw
                   <button
                     type="button"
                     onClick={() => setZoneFilter("")}
-                    aria-label="Limpiar filtro destino"
+                    aria-label={isUiEn ? "Clear destination filter" : "Limpiar filtro destino"}
                     className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 rounded-md text-gray-400 hover:text-red-500 cursor-pointer"
                   >
                     <X className="w-3.5 h-3.5" />
@@ -1209,13 +1302,15 @@ const PhysicalIncotermFlow: React.FC<PhysicalIncotermFlowProps> = ({ asset, onSw
 
               <div>
                 <label className={`block text-[10px] font-bold uppercase mb-1 ${darkMode ? "text-gray-400" : "text-[#646E82]"}`}>
-                  Ciudad / Terminal Específico o Selección Rápida
+                  {isUiEn ? "Specific City / Terminal or Quick Pick" : "Ciudad / Terminal Específico o Selección Rápida"}
                 </label>
                 <input
                   type="text"
                   value={customDestination}
                   onChange={(e) => setCustomDestination(e.target.value)}
-                  placeholder="Ej. Miami FL, Dallas TX, Rotterdam, Cartagena..."
+                  placeholder={
+                    isUiEn ? "e.g. Miami FL, Dallas TX, Rotterdam, Cartagena..." : "Ej. Miami FL, Dallas TX, Rotterdam, Cartagena..."
+                  }
                   className={`w-full px-3 py-2 text-xs font-semibold rounded-xl border mb-2 ${
                     darkMode ? "bg-gray-900 border-gray-700 text-white" : "bg-slate-50 border-slate-200 text-[#0D1D3A]"
                   }`}
@@ -1243,7 +1338,7 @@ const PhysicalIncotermFlow: React.FC<PhysicalIncotermFlowProps> = ({ asset, onSw
               <div className="grid grid-cols-2 gap-2.5">
                 <div>
                   <label className={`block text-[10px] font-bold uppercase mb-1 ${darkMode ? "text-gray-400" : "text-[#646E82]"}`}>
-                    Transporte
+                    {isUiEn ? "Transport" : "Transporte"}
                   </label>
                   <select
                     value={transportMode}
@@ -1254,7 +1349,7 @@ const PhysicalIncotermFlow: React.FC<PhysicalIncotermFlowProps> = ({ asset, onSw
                   >
                     {TRANSPORT_OPTIONS.map((t) => (
                       <option key={t.value} value={t.value}>
-                        {t.label}
+                        {isUiEn ? t.labelEn : t.labelEs}
                       </option>
                     ))}
                   </select>
@@ -1262,7 +1357,7 @@ const PhysicalIncotermFlow: React.FC<PhysicalIncotermFlowProps> = ({ asset, onSw
 
                 <div>
                   <label className={`block text-[10px] font-bold uppercase mb-1 ${darkMode ? "text-gray-400" : "text-[#646E82]"}`}>
-                    Escala de Lote
+                    {isUiEn ? "Lot Tier" : "Escala de Lote"}
                   </label>
                   <select
                     value={lotTier}
@@ -1280,7 +1375,7 @@ const PhysicalIncotermFlow: React.FC<PhysicalIncotermFlowProps> = ({ asset, onSw
                   >
                     {LOT_TIERS.map((l) => (
                       <option key={l.value} value={l.value}>
-                        {l.label}
+                        {isUiEn ? l.labelEn : l.labelEs}
                       </option>
                     ))}
                   </select>
@@ -1296,14 +1391,14 @@ const PhysicalIncotermFlow: React.FC<PhysicalIncotermFlowProps> = ({ asset, onSw
                       darkMode ? "border-gray-700 text-gray-300" : "border-slate-200 text-[#0D1D3A]"
                     }`}
                   >
-                    <ArrowLeft className="w-3.5 h-3.5" /> Atrás
+                    <ArrowLeft className="w-3.5 h-3.5" /> {isUiEn ? "Back" : "Atrás"}
                   </button>
                   <button
                     type="button"
                     onClick={() => setActiveStep(4)}
                     className="py-2 rounded-xl bg-[#0D1D3A] hover:bg-[#152c54] dark:bg-red-600 dark:hover:bg-red-700 text-white text-xs font-bold flex items-center justify-center gap-1 cursor-pointer"
                   >
-                    <span>Siguiente: 4. Resumen</span>
+                    <span>{isUiEn ? "Next: 4. Summary" : "Siguiente: 4. Resumen"}</span>
                     <ArrowRight className="w-3.5 h-3.5" />
                   </button>
                 </div>
@@ -1317,7 +1412,7 @@ const PhysicalIncotermFlow: React.FC<PhysicalIncotermFlowProps> = ({ asset, onSw
               <div className="flex items-center justify-between">
                 <h4 className={`text-xs font-extrabold uppercase tracking-wider flex items-center gap-1.5 ${darkMode ? "text-gray-200" : "text-[#0D1D3A]"}`}>
                   <ClipboardCheck className="w-4 h-4 text-emerald-500" />
-                  <span>Paso 4 · Resumen Comercial &amp; Confirmación</span>
+                  <span>{isUiEn ? "Step 4 · Commercial Summary & Confirmation" : "Paso 4 · Resumen Comercial & Confirmación"}</span>
                 </h4>
               </div>
 
@@ -1329,7 +1424,7 @@ const PhysicalIncotermFlow: React.FC<PhysicalIncotermFlowProps> = ({ asset, onSw
                 <div className="grid grid-cols-2 gap-2">
                   <div>
                     <span className={`block text-[10px] ${darkMode ? "text-gray-400" : "text-[#646E82]"}`}>
-                      Estado &amp; Instalación Origen:
+                      {isUiEn ? "Origin State & Facility:" : "Estado & Instalación Origen:"}
                     </span>
                     <strong className="line-clamp-1">
                       {selectedState ? `${selectedState} — ${selectedFacility?.name || "Auto"}` : "Auto FuelTrack"}
@@ -1337,25 +1432,25 @@ const PhysicalIncotermFlow: React.FC<PhysicalIncotermFlowProps> = ({ asset, onSw
                   </div>
                   <div>
                     <span className={`block text-[10px] ${darkMode ? "text-gray-400" : "text-[#646E82]"}`}>
-                      Regla Incoterm 2020:
+                      {isUiEn ? "Incoterm 2020 Rule:" : "Regla Incoterm 2020:"}
                     </span>
                     <strong className="text-emerald-600 dark:text-emerald-400">{incoterm} (ICC 2020)</strong>
                   </div>
                   <div>
                     <span className={`block text-[10px] ${darkMode ? "text-gray-400" : "text-[#646E82]"}`}>
-                      Destino de Entrega:
+                      {isUiEn ? "Delivery Destination:" : "Destino de Entrega:"}
                     </span>
                     <strong className="line-clamp-1">{resolvedDestText}</strong>
                   </div>
                   <div>
                     <span className={`block text-[10px] ${darkMode ? "text-gray-400" : "text-[#646E82]"}`}>
-                      Transporte &amp; Lote:
+                      {isUiEn ? "Transport & Lot:" : "Transporte & Lote:"}
                     </span>
                     <strong className="line-clamp-1">{`${resolvedModeText} · ${resolvedLotText}`}</strong>
                   </div>
                 </div>
                 <div className={`pt-2 border-t text-[10px] flex justify-between ${darkMode ? "border-gray-700 text-gray-400" : "border-slate-200 text-[#646E82]"}`}>
-                  <span>Referencia Técnica:</span>
+                  <span>{isUiEn ? "Technical Reference:" : "Referencia Técnica:"}</span>
                   <strong className={darkMode ? "text-gray-200" : "text-[#0D1D3A]"}>
                     {officialSpecs.apiText} · {officialSpecs.sulfurText}
                   </strong>
@@ -1364,7 +1459,7 @@ const PhysicalIncotermFlow: React.FC<PhysicalIncotermFlowProps> = ({ asset, onSw
 
               <div>
                 <label className={`block text-[10px] font-bold uppercase mb-1 ${darkMode ? "text-gray-400" : "text-[#646E82]"}`}>
-                  Volumen Exacto del Envío ({asset.unit.replace("USD/", "")})
+                  {isUiEn ? "Exact Shipment Volume" : "Volumen Exacto del Envío"} ({asset.unit.replace("USD/", "")})
                 </label>
                 <input
                   type="number"
@@ -1392,7 +1487,7 @@ const PhysicalIncotermFlow: React.FC<PhysicalIncotermFlowProps> = ({ asset, onSw
                     darkMode ? "border-gray-700 text-gray-300" : "border-slate-200 text-[#0D1D3A]"
                   }`}
                 >
-                  <ArrowLeft className="w-3.5 h-3.5" /> Ajustar Destino
+                  <ArrowLeft className="w-3.5 h-3.5" /> {isUiEn ? "Adjust Destination" : "Ajustar Destino"}
                 </button>
               )}
 
@@ -1406,7 +1501,11 @@ const PhysicalIncotermFlow: React.FC<PhysicalIncotermFlowProps> = ({ asset, onSw
                 <Anchor className="w-4 h-4" />
                 <span>
                   {loadingQuote
-                    ? "Calculando Ruta y Precio Promedio..."
+                    ? isUiEn
+                      ? "Calculating Route & Average Price..."
+                      : "Calculando Ruta y Precio Promedio..."
+                    : isUiEn
+                    ? "Calculate Average Shipping Price & Show Map"
                     : "Calcular Precio Promedio de Envío y Mostrar Mapa"}
                 </span>
               </button>
@@ -1421,13 +1520,21 @@ const PhysicalIncotermFlow: React.FC<PhysicalIncotermFlowProps> = ({ asset, onSw
               <HsoLoadingOverlay
                 key="incoterm-loading"
                 variant="panel"
-                title={`Calculando Precio Promedio de Envío · ${asset.symbol}`}
-                subtitle="Validando parámetros referenciales de refinería/puerto, trazando ruta geodésica y liquidando Incoterm 2020..."
-                steps={[
-                  "Referencia de Calidad",
-                  "Mapa Cartográfico & Flete",
-                  "Cálculo de Precio Promedio",
-                ]}
+                title={
+                  isUiEn
+                    ? `Calculating Average Shipping Price · ${asset.symbol}`
+                    : `Calculando Precio Promedio de Envío · ${asset.symbol}`
+                }
+                subtitle={
+                  isUiEn
+                    ? "Validating referential refinery/port parameters, plotting geodesic route, and computing Incoterm 2020..."
+                    : "Validando parámetros referenciales de refinería/puerto, trazando ruta geodésica y liquidando Incoterm 2020..."
+                }
+                steps={
+                  isUiEn
+                    ? ["Quality Reference", "Route Map & Freight", "Average Price Breakdown"]
+                    : ["Referencia de Calidad", "Mapa Cartográfico & Flete", "Cálculo de Precio Promedio"]
+                }
                 activeStep={loadingPhase}
               />
             ) : !isQuoteUnlocked ? (
@@ -1448,11 +1555,14 @@ const PhysicalIncotermFlow: React.FC<PhysicalIncotermFlowProps> = ({ asset, onSw
                   </div>
                   <div>
                     <h3 className={`text-sm sm:text-base font-extrabold ${darkMode ? "text-white" : "text-[#0D1D3A]"}`}>
-                      Completa los 4 Pasos del Flujo para Desbloquear el Precio Promedio y el Mapa de Ruta
+                      {isUiEn
+                        ? "Complete the 4 Workflow Steps to Unlock Average Price & Route Map"
+                        : "Completa los 4 Pasos del Flujo para Desbloquear el Precio Promedio y el Mapa de Ruta"}
                     </h3>
                     <p className={`text-xs mt-0.5 ${darkMode ? "text-gray-400" : "text-[#646E82]"}`}>
-                      Revisa cada paso en el panel izquierdo. La cartografía interactiva y el desglose promedio
-                      entregado se mostrarán una vez confirmes el Paso 4.
+                      {isUiEn
+                        ? "Review each step on the left panel. Interactive cartography and delivered average breakdown will appear once Step 4 is confirmed."
+                        : "Revisa cada paso en el panel izquierdo. La cartografía interactiva y el desglose promedio entregado se mostrarán una vez confirmes el Paso 4."}
                     </p>
                   </div>
                 </div>
@@ -1464,33 +1574,52 @@ const PhysicalIncotermFlow: React.FC<PhysicalIncotermFlowProps> = ({ asset, onSw
                       {
                         step: 1 as const,
                         done: true,
-                        title: "Paso 1 · Commodity y Reporte Referencial (Solo Lectura)",
+                        title: isUiEn
+                          ? "Step 1 · Commodity & Referential Report (Read-Only)"
+                          : "Paso 1 · Commodity y Reporte Referencial (Solo Lectura)",
                         val: `${asset.symbol} · ${asset.name} (${officialSpecs.apiText} · ${officialSpecs.sulfurText})`,
-                        action: "Consultar",
+                        action: isUiEn ? "View" : "Consultar",
                       },
                       {
                         step: 2 as const,
                         done: Boolean(selectedState && selectedFacility),
-                        title: "Paso 2 · Incoterm 2020 e Instalación de Origen",
+                        title: isUiEn
+                          ? "Step 2 · Incoterm 2020 & Origin Facility"
+                          : "Paso 2 · Incoterm 2020 e Instalación de Origen",
                         val:
                           selectedState && selectedFacility
                             ? `[${incoterm}] ${selectedState} — ${selectedFacility.name}`
+                            : isUiEn
+                            ? `Pending: Select State & Facility in Step 2 (Active rule: ${incoterm})`
                             : `Pendiente: Elige Estado y Refinería en Paso 2 (Regla actual: ${incoterm})`,
-                        action: selectedState && selectedFacility ? "Editar" : "Seleccionar →",
+                        action:
+                          selectedState && selectedFacility
+                            ? isUiEn
+                              ? "Edit"
+                              : "Editar"
+                            : isUiEn
+                            ? "Select →"
+                            : "Seleccionar →",
                       },
                       {
                         step: 3 as const,
                         done: Boolean(resolvedDestText),
-                        title: "Paso 3 · Destino de Entrega y Transporte",
+                        title: isUiEn
+                          ? "Step 3 · Delivery Destination & Transport"
+                          : "Paso 3 · Destino de Entrega y Transporte",
                         val: `${resolvedDestText} (${resolvedModeText} · ${resolvedLotText})`,
-                        action: "Editar",
+                        action: isUiEn ? "Edit" : "Editar",
                       },
                       {
                         step: 4 as const,
                         done: false,
-                        title: "Paso 4 · Liquidación Promedio e Impresión de Ruta",
-                        val: `Volumen: ${Number(quantity || 0).toLocaleString("en-US")} ${asset.unit.replace("USD/", "")} — Listo para confirmar en Paso 4`,
-                        action: "Finalizar →",
+                        title: isUiEn
+                          ? "Step 4 · Average Settlement & Route Map"
+                          : "Paso 4 · Liquidación Promedio e Impresión de Ruta",
+                        val: isUiEn
+                          ? `Volume: ${Number(quantity || 0).toLocaleString("en-US")} ${asset.unit.replace("USD/", "")} — Ready to confirm in Step 4`
+                          : `Volumen: ${Number(quantity || 0).toLocaleString("en-US")} ${asset.unit.replace("USD/", "")} — Listo para confirmar en Paso 4`,
+                        action: isUiEn ? "Finish →" : "Finalizar →",
                       },
                     ]
                   ).map((row) => (
@@ -1550,7 +1679,9 @@ const PhysicalIncotermFlow: React.FC<PhysicalIncotermFlowProps> = ({ asset, onSw
                   </div>
                   <div className="h-36 rounded-xl hso-skeleton" />
                   <div className={`text-center text-[11px] font-semibold ${darkMode ? "text-gray-400" : "text-[#646E82]"}`}>
-                    Esperando confirmación del Paso 4 para revelar Mapa Cartográfico y Precio Promedio Estimado...
+                    {isUiEn
+                      ? "Awaiting Step 4 confirmation to unlock Freight Route Map & Estimated Average Price..."
+                      : "Esperando confirmación del Paso 4 para revelar Mapa Cartográfico y Precio Promedio Estimado..."}
                   </div>
                 </div>
               </motion.div>
@@ -1597,7 +1728,11 @@ const PhysicalIncotermFlow: React.FC<PhysicalIncotermFlowProps> = ({ asset, onSw
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <span className="inline-flex items-center gap-1.5 text-[11px] font-extrabold uppercase tracking-wider text-emerald-600 dark:text-emerald-400">
                         <CheckCircle2 className="w-4 h-4" />
-                        <span>Precio Promedio Estimado de Envío (Referencial · {q.incoterm})</span>
+                        <span>
+                          {isUiEn
+                            ? `Estimated Average Shipping Price (Referential · ${q.incoterm})`
+                            : `Precio Promedio Estimado de Envío (Referencial · ${q.incoterm})`}
+                        </span>
                       </span>
                       <div className="flex flex-wrap items-center gap-2">
                         <button
@@ -1621,7 +1756,7 @@ const PhysicalIncotermFlow: React.FC<PhysicalIncotermFlowProps> = ({ asset, onSw
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
                       <div className={`p-4 rounded-xl border ${darkMode ? "bg-gray-900/60 border-gray-700" : "bg-slate-50 border-[#EAECEF]"}`}>
                         <div className={`text-[10px] font-bold uppercase ${darkMode ? "text-gray-400" : "text-[#646E82]"}`}>
-                          Precio Promedio Unitario Entregado
+                          {isUiEn ? "Delivered Average Unit Price" : "Precio Promedio Unitario Entregado"}
                         </div>
                         <div className={`text-2xl font-extrabold tabular-nums mt-1 ${darkMode ? "text-white" : "text-[#0D1D3A]"}`}>
                           {formatMarketPrice(quoteResult.average_estimated_unit_price, quoteResult.unit)}{" "}
@@ -1636,7 +1771,7 @@ const PhysicalIncotermFlow: React.FC<PhysicalIncotermFlowProps> = ({ asset, onSw
 
                       <div className="p-4 rounded-xl border border-emerald-500/35 bg-emerald-500/8">
                         <div className="text-[10px] font-bold uppercase text-emerald-700 dark:text-emerald-300">
-                          Total Promedio Estimado ({quoteResult.quantity.toLocaleString("en-US")}{" "}
+                          {isUiEn ? "Estimated Total Average" : "Total Promedio Estimado"} ({quoteResult.quantity.toLocaleString("en-US")}{" "}
                           {quoteResult.unit.replace("USD/", "")})
                         </div>
                         <div className="text-2xl font-extrabold tabular-nums mt-1 text-emerald-600 dark:text-emerald-400">
@@ -1652,7 +1787,9 @@ const PhysicalIncotermFlow: React.FC<PhysicalIncotermFlowProps> = ({ asset, onSw
                     <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-xs">
                       <div className={`p-3 rounded-xl border ${darkMode ? "bg-gray-900/40 border-gray-700" : "bg-white border-[#EAECEF]"}`}>
                         <div className={`text-[10px] font-bold uppercase ${darkMode ? "text-gray-400" : "text-[#646E82]"}`}>
-                          1. Base Origen [{q.origin_incoterm_point || q.incoterm}]
+                          {isUiEn
+                            ? `1. Origin Base [${q.origin_incoterm_point || q.incoterm}]`
+                            : `1. Base Origen [${q.origin_incoterm_point || q.incoterm}]`}
                         </div>
                         <div className={`text-base font-extrabold tabular-nums mt-0.5 ${darkMode ? "text-white" : "text-[#0D1D3A]"}`}>
                           ${originSubtotal.toFixed(2)} /bbl
@@ -1660,7 +1797,7 @@ const PhysicalIncotermFlow: React.FC<PhysicalIncotermFlowProps> = ({ asset, onSw
                       </div>
                       <div className={`p-3 rounded-xl border ${darkMode ? "bg-gray-900/40 border-gray-700" : "bg-white border-[#EAECEF]"}`}>
                         <div className={`text-[10px] font-bold uppercase ${darkMode ? "text-gray-400" : "text-[#646E82]"}`}>
-                          2. Flete, Seguro &amp; Terminal
+                          {isUiEn ? "2. Freight, Insurance & Terminal" : "2. Flete, Seguro & Terminal"}
                         </div>
                         <div className="text-base font-extrabold tabular-nums mt-0.5 text-red-600 dark:text-red-400">
                           +${logisticsAdder.toFixed(2)} /bbl
@@ -1668,7 +1805,7 @@ const PhysicalIncotermFlow: React.FC<PhysicalIncotermFlowProps> = ({ asset, onSw
                       </div>
                       <div className={`p-3 rounded-xl border ${darkMode ? "bg-gray-900/40 border-gray-700" : "bg-white border-[#EAECEF]"}`}>
                         <div className={`text-[10px] font-bold uppercase ${darkMode ? "text-gray-400" : "text-[#646E82]"}`}>
-                          3. Promedio Entregado Final
+                          {isUiEn ? "3. Final Delivered Average" : "3. Promedio Entregado Final"}
                         </div>
                         <div className="text-base font-extrabold tabular-nums mt-0.5 text-emerald-600 dark:text-emerald-400">
                           ${finalBbl.toFixed(2)} /bbl
@@ -1680,26 +1817,37 @@ const PhysicalIncotermFlow: React.FC<PhysicalIncotermFlowProps> = ({ asset, onSw
                       <table className="w-full text-left text-xs border-collapse">
                         <thead>
                           <tr className={`border-b text-[10px] uppercase tracking-wider ${darkMode ? "border-gray-700 text-gray-400" : "border-[#EAECEF] text-[#646E82]"}`}>
-                            <th className="py-2 pr-3 font-bold">Componente Logístico &amp; Incoterm</th>
+                            <th className="py-2 pr-3 font-bold">
+                              {isUiEn ? "Logistics & Incoterm Component" : "Componente Logístico & Incoterm"}
+                            </th>
                             <th className="py-2 px-3 font-bold text-right">USD / bbl</th>
                             <th className="py-2 pl-3 font-bold text-right">USD / gal</th>
                           </tr>
                         </thead>
                         <tbody className={`divide-y tabular-nums ${darkMode ? "divide-gray-700/70" : "divide-slate-100"}`}>
                           {[
-                            { label: "Benchmark Marcador Base FuelTrack", val: baseVal },
-                            { label: "Diferencial Terminal / Cuenca de Origen", val: origDiff },
-                            { label: "Tarifa Bombeo / Recolección Oleoducto", val: pipeVal },
-                            { label: "Gastos de Muelle & Embarque (Wharfage)", val: dockVal },
-                            { label: "Flete Efectivo de Transporte a Destino", val: freightVal },
-                            { label: "Recargo Combustible FSC FuelTrack", val: fscVal },
-                            { label: "Tarifa Terminal de Recepción en Destino", val: termVal },
-                            { label: "Seguro de Travesía & Merma API MPMS", val: insVal + shrinkVal },
-                            { label: "Ajuste por Calidad (Referencia FuelTrack)", val: qualVal },
-                            { label: "Descuento por Volumen Mayorista", val: discVal },
-                            { label: "Subtotal Entregado Ex-Tax", val: subExTax, bold: true },
-                            { label: `Impuestos Jurisdicción (${dv.tax_jurisdiction?.jurisdiction_name || q.zone_country || "Destino"})`, val: taxVal },
-                            { label: "TOTAL PROMEDIO ENTREGADO INC-TAX", val: finalBbl, highlight: true },
+                            { label: isUiEn ? "FuelTrack Base Marker Benchmark" : "Benchmark Marcador Base FuelTrack", val: baseVal },
+                            { label: isUiEn ? "Origin Terminal / Basin Differential" : "Diferencial Terminal / Cuenca de Origen", val: origDiff },
+                            { label: isUiEn ? "Pipeline Gathering / Pumping Tariff" : "Tarifa Bombeo / Recolección Oleoducto", val: pipeVal },
+                            { label: isUiEn ? "Wharfage & Pier Handling Fees" : "Gastos de Muelle & Embarque (Wharfage)", val: dockVal },
+                            { label: isUiEn ? "Freight Transport to Destination" : "Flete Efectivo de Transporte a Destino", val: freightVal },
+                            { label: isUiEn ? "FuelTrack FSC Fuel Surcharge" : "Recargo Combustible FSC FuelTrack", val: fscVal },
+                            { label: isUiEn ? "Destination Receiving Terminal Fee" : "Tarifa Terminal de Recepción en Destino", val: termVal },
+                            { label: isUiEn ? "Marine Insurance & API MPMS Shrinkage" : "Seguro de Travesía & Merma API MPMS", val: insVal + shrinkVal },
+                            { label: isUiEn ? "Quality Adjustment (FuelTrack Reference)" : "Ajuste por Calidad (Referencia FuelTrack)", val: qualVal },
+                            { label: isUiEn ? "Wholesale Volume Discount" : "Descuento por Volumen Mayorista", val: discVal },
+                            { label: isUiEn ? "Subtotal Delivered Ex-Tax" : "Subtotal Entregado Ex-Tax", val: subExTax, bold: true },
+                            {
+                              label: isUiEn
+                                ? `Jurisdiction Taxes (${dv.tax_jurisdiction?.jurisdiction_name || q.zone_country || "Destination"})`
+                                : `Impuestos Jurisdicción (${dv.tax_jurisdiction?.jurisdiction_name || q.zone_country || "Destino"})`,
+                              val: taxVal,
+                            },
+                            {
+                              label: isUiEn ? "TOTAL DELIVERED AVERAGE INC-TAX" : "TOTAL PROMEDIO ENTREGADO INC-TAX",
+                              val: finalBbl,
+                              highlight: true,
+                            },
                           ].map((r) => (
                             <tr key={r.label} className={r.highlight ? (darkMode ? "bg-emerald-500/10" : "bg-emerald-50/70") : ""}>
                               <td className={`py-2 pr-3 ${r.highlight || r.bold ? "font-extrabold" : "font-medium"} ${r.highlight ? "text-emerald-700 dark:text-emerald-300" : darkMode ? "text-gray-200" : "text-[#0D1D3A]"}`}>
@@ -1721,13 +1869,14 @@ const PhysicalIncotermFlow: React.FC<PhysicalIncotermFlowProps> = ({ asset, onSw
                       <div className="italic">{quoteResult.disclaimer}</div>
                       {lg.regulatory_basis && (
                         <div>
-                          <strong>Marco Regulatorio:</strong> {lg.regulatory_basis}
+                          <strong>{isUiEn ? "Regulatory Basis:" : "Marco Regulatorio:"}</strong> {lg.regulatory_basis}
                         </div>
                       )}
                       <div className="flex items-center gap-1.5 text-[10px]">
                         <Clock className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
                         <span>
-                          Actualizado: {new Date(quoteResult.quote.timestamp || asset.source_timestamp).toLocaleString()}
+                          {isUiEn ? "Updated:" : "Actualizado:"}{" "}
+                          {new Date(quoteResult.quote.timestamp || asset.source_timestamp).toLocaleString()}
                         </span>
                       </div>
                     </div>
@@ -1996,16 +2145,26 @@ const PhysicalIncotermFlow: React.FC<PhysicalIncotermFlowProps> = ({ asset, onSw
                     {(assayData.profile_rows && assayData.profile_rows.length > 0) ? (
                       <div>
                         <h4 className="font-extrabold uppercase text-[11px] mb-2">
-                          {assayData.profile_section_title || "Perfil Técnico Referencial"}
+                          {assayData.profile_section_title ||
+                            (isReportEn ? "Referential Technical Profile" : "Perfil Técnico Referencial")}
                         </h4>
                         <div className="overflow-x-auto rounded-xl border border-slate-200 dark:border-gray-700">
                           <table className="w-full text-left border-collapse">
                             <thead className={darkMode ? "bg-gray-800" : "bg-slate-50"}>
                               <tr className="text-[10px] uppercase">
-                                <th className="py-2 px-3">{assayData.profile_columns?.[0] || "Componente / Fracción"}</th>
-                                <th className="py-2 px-3">{assayData.profile_columns?.[1] || "Rango / Base"}</th>
-                                <th className="py-2 px-3 text-right">{assayData.profile_columns?.[2] || "Referencia"}</th>
-                                <th className="py-2 px-3 text-right">{assayData.profile_columns?.[3] || "Método / % Peso"}</th>
+                                <th className="py-2 px-3">
+                                  {assayData.profile_columns?.[0] ||
+                                    (isReportEn ? "Component / Fraction" : "Componente / Fracción")}
+                                </th>
+                                <th className="py-2 px-3">
+                                  {assayData.profile_columns?.[1] || (isReportEn ? "Range / Base" : "Rango / Base")}
+                                </th>
+                                <th className="py-2 px-3 text-right">
+                                  {assayData.profile_columns?.[2] || (isReportEn ? "Reference" : "Referencia")}
+                                </th>
+                                <th className="py-2 px-3 text-right">
+                                  {assayData.profile_columns?.[3] || (isReportEn ? "Method / Wt %" : "Método / % Peso")}
+                                </th>
                               </tr>
                             </thead>
                             <tbody className="divide-y divide-slate-100 dark:divide-gray-800 tabular-nums">
@@ -2024,15 +2183,17 @@ const PhysicalIncotermFlow: React.FC<PhysicalIncotermFlowProps> = ({ asset, onSw
                     ) : (
                       assayData.distillation_cuts?.length > 0 && (
                         <div>
-                          <h4 className="font-extrabold uppercase text-[11px] mb-2">Perfil TBP Referencial Estimado</h4>
+                          <h4 className="font-extrabold uppercase text-[11px] mb-2">
+                            {isReportEn ? "Estimated Referential TBP Profile" : "Perfil TBP Referencial Estimado"}
+                          </h4>
                           <div className="overflow-x-auto rounded-xl border border-slate-200 dark:border-gray-700">
                             <table className="w-full text-left border-collapse">
                               <thead className={darkMode ? "bg-gray-800" : "bg-slate-50"}>
                                 <tr className="text-[10px] uppercase">
-                                  <th className="py-2 px-3">Fracción</th>
-                                  <th className="py-2 px-3">Rango Temp.</th>
+                                  <th className="py-2 px-3">{isReportEn ? "Fraction" : "Fracción"}</th>
+                                  <th className="py-2 px-3">{isReportEn ? "Temp. Range" : "Rango Temp."}</th>
                                   <th className="py-2 px-3 text-right">% Vol</th>
-                                  <th className="py-2 px-3 text-right">% Peso</th>
+                                  <th className="py-2 px-3 text-right">{isReportEn ? "Wt %" : "% Peso"}</th>
                                 </tr>
                               </thead>
                               <tbody className="divide-y divide-slate-100 dark:divide-gray-800 tabular-nums">

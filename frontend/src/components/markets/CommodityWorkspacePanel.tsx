@@ -177,7 +177,15 @@ const CommodityWorkspacePanel: React.FC<CommodityWorkspacePanelProps> = ({
           <button
             type="button"
             onClick={(e) => toggleFavorite(asset.symbol, e)}
-            title={fav ? "Remove favorite" : "Add to Watchlist"}
+            title={
+              fav
+                ? isEn
+                  ? "Remove favorite"
+                  : "Quitar de favoritos"
+                : isEn
+                ? "Add to Watchlist"
+                : "Agregar a Watchlist"
+            }
             className={`p-2 rounded-xl border transition-colors cursor-pointer ${
               darkMode ? "border-gray-700 hover:bg-gray-700" : "border-[#EAECEF] hover:bg-slate-50"
             }`}
@@ -213,7 +221,7 @@ const CommodityWorkspacePanel: React.FC<CommodityWorkspacePanelProps> = ({
         <div className="flex flex-wrap items-center gap-2">
           {allItems.length > 1 && (
             <select
-              aria-label="Cambiar commodity"
+              aria-label={isEn ? "Switch commodity" : "Cambiar commodity"}
               value={asset.symbol}
               onChange={(e) => {
                 const found = allItems.find((x) => x.symbol === e.target.value);
@@ -323,7 +331,7 @@ const CommodityWorkspacePanel: React.FC<CommodityWorkspacePanelProps> = ({
                 <>
                   <div className={`px-3.5 py-2 rounded-xl border ${darkMode ? "bg-gray-900/40 border-gray-700" : "bg-slate-50/80 border-[#EAECEF]"}`}>
                     <div className={`text-[10px] font-semibold uppercase ${darkMode ? "text-gray-400" : "text-[#646E82]"}`}>
-                      Period High (1M)
+                      {isEn ? "Period High (1M)" : "Máximo (1M)"}
                     </div>
                     <div className={`text-sm font-bold tabular-nums ${darkMode ? "text-white" : "text-[#0D1D3A]"}`}>
                       {periodStats ? formatMarketPrice(periodStats.high, asset.unit) : "—"}
@@ -331,7 +339,7 @@ const CommodityWorkspacePanel: React.FC<CommodityWorkspacePanelProps> = ({
                   </div>
                   <div className={`px-3.5 py-2 rounded-xl border ${darkMode ? "bg-gray-900/40 border-gray-700" : "bg-slate-50/80 border-[#EAECEF]"}`}>
                     <div className={`text-[10px] font-semibold uppercase ${darkMode ? "text-gray-400" : "text-[#646E82]"}`}>
-                      Period Low (1M)
+                      {isEn ? "Period Low (1M)" : "Mínimo (1M)"}
                     </div>
                     <div className={`text-sm font-bold tabular-nums ${darkMode ? "text-white" : "text-[#0D1D3A]"}`}>
                       {periodStats ? formatMarketPrice(periodStats.low, asset.unit) : "—"}
@@ -544,7 +552,10 @@ const CommodityWorkspacePanel: React.FC<CommodityWorkspacePanelProps> = ({
                   </div>
 
                   {/* VISUAL BARRIER BETWEEN EXECUTION/LOGISTICS AND REFERENTIAL QUOTE */}
-                  <div className="relative flex items-center py-1" aria-label="Separador entre operación y referencia">
+                  <div
+                    className="relative flex items-center py-1"
+                    aria-label={isEn ? "Separator between execution and reference" : "Separador entre operación y referencia"}
+                  >
                     <div className={`grow border-t-2 border-dashed ${darkMode ? "border-gray-700" : "border-slate-200"}`} />
                     <span
                       className={`mx-3 px-2.5 py-0.5 rounded-full text-[10px] font-extrabold uppercase tracking-wider border ${
