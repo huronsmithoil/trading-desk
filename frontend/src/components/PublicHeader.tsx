@@ -20,7 +20,11 @@ export const PublicHeader: React.FC = () => {
     <header className="sticky top-0 z-40 w-full bg-white/90 backdrop-blur-md border-b border-slate-200/80 shadow-xs">
       <div className="max-w-7xl mx-auto px-4 sm:px-8 h-18 flex items-center justify-between gap-4">
         <Link to="/" className="flex items-center gap-3 no-underline">
-          <img src="/Logo-1.png" alt="HSO Trading" className="h-9 sm:h-10 w-auto object-contain" />
+          <img
+            src={`${import.meta.env.BASE_URL}Logo-1.png`}
+            alt="HSO Trading"
+            className="h-9 sm:h-10 w-auto object-contain"
+          />
           <div className="leading-tight hidden xs:block sm:block">
             <span className="block text-base font-extrabold text-[#14213D] tracking-tight">
               HSO <span className="text-[#DC2626]">Trading</span>

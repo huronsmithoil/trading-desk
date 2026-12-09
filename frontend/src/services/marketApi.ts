@@ -240,7 +240,7 @@ export interface IncotermOriginFacility {
 
 export interface IncotermFullQuotePayload {
   symbol: string;
-  zone_id: string;
+  zone_id?: string;
   destination: string;
   dest_lat?: number;
   dest_lon?: number;

@@ -855,10 +855,52 @@ def create_odoo_fueltrack_quote(
     if "hso_consent_source" in lead_fields:
         lead_vals["hso_consent_source"] = "trading_desk_quote"
     if "hso_counterparty_role" in lead_fields:
-        lead_vals["hso_counterparty_role"] = "buyer" if side == "buy" else "seller"
+        lead_vals["hso_counterparty_role"] = "buyer" if side == "buy" else "supplier"
 
-    created_lead = odoo_json2_call("crm.lead", "create", {"vals_list": [lead_vals]})
-    lead_id = int(created_lead[0] if isinstance(created_lead, list) else created_lead)
+    existing_quote_leads = odoo_json2_call(
+        "crm.lead",
+        "search_read",
+        {
+            "domain": [
+                ["email_from", "=ilike", user.email],
+                ["hso_consent_source", "=", "trading_desk_quote"],
+            ],
+            "fields": ["id", "expected_revenue"],
+            "limit": 1,
+            "order": "id desc",
+        },
+    )
+    if existing_quote_leads:
+        lead_id = int(existing_quote_leads[0]["id"])
+        prev_rev = float(existing_quote_leads[0].get("expected_revenue") or 0.0)
+        odoo_json2_call(
+            "crm.lead",
+            "write",
+            {
+                "ids": [lead_id],
+                "vals": {
+                    "expected_revenue": round(prev_rev + float(total_notional_usd), 2),
+                },
+            },
+        )
+        odoo_json2_call(
+            "mail.message",
+            "create",
+            {
+                "vals_list": [
+                    {
+                        "model": "crm.lead",
+                        "res_id": lead_id,
+                        "message_type": "comment",
+                        "body": desc_html,
+                    }
+                ]
+            },
+        )
+    else:
+        created_lead = odoo_json2_call("crm.lead", "create", {"vals_list": [lead_vals]})
+        lead_id = int(created_lead[0] if isinstance(created_lead, list) else created_lead)
+
     if not quote_ref:
         quote_ref = f"CRM-Q-{lead_id:05d}"
 
